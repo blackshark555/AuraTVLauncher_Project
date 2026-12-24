@@ -5,7 +5,7 @@
     <string name="btn_prayer">Prière</string>
     <string name="btn_wallpaper">Thème</string>
     <string name="btn_settings">Paramètres</string>
-    <string name="sources_title">Sources d'entrée (HDMI / USB)</string>
+    <string name="sources_title">Sources d\'entrée (HDMI / USB)</string>
     <string name="src_hdmi">HDMI</string>
     <string name="src_usb">Stockage USB</string>
     <string name="src_livetv">TV en direct</string>
@@ -26,8 +26,8 @@
     <string name="prayer_muezzin">Choisir le muezzin</string>
     <string name="prayer_adhan_on">Adhan : ACTIVÉ</string>
     <string name="prayer_adhan_off">Adhan : MUET</string>
-    <string name="prayer_custom_mp3">Choisir un MP3 d'Adhan</string>
-    <string name="prayer_time_now">C'est l'heure de la prière</string>
+    <string name="prayer_custom_mp3">Choisir un MP3 d\'Adhan</string>
+    <string name="prayer_time_now">C\'est l\'heure de la prière</string>
     <string name="muezzin_makkah">La Mecque</string>
     <string name="muezzin_madinah">Médine</string>
     <string name="muezzin_quds">Al-Quds</string>
