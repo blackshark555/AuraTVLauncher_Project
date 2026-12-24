@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aura TV</string>
+    <string name="btn_wallpaper">الخلفية</string>
+    <string name="btn_settings">الإعدادات</string>
+    <string name="section_apps">التطبيقات</string>
+    <string name="dialog_pin">تثبيت في الأعلى</string>
+    <string name="dialog_unpin">إلغاء التثبيت</string>
+    <string name="dialog_info">معلومات التطبيق</string>
+    <string name="dialog_open">فتح التطبيق</string>
+    <string name="wallpaper_title">اختر خلفية الواجهة</string>
+    <string name="theme_ocean">ليل المحيط</string>
+    <string name="theme_obsidian">أوبسيديان سماوي</string>
+    <string name="theme_emerald">زمردي داكن</string>
+    <string name="theme_crimson">شفق قرمزي</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aura TV</string>
+    <string name="btn_wallpaper">Wallpaper</string>
+    <string name="btn_settings">Settings</string>
+    <string name="section_apps">Applications</string>
+    <string name="dialog_pin">Pin to Top</string>
+    <string name="dialog_unpin">Unpin from Top</string>
+    <string name="dialog_info">App Info</string>
+    <string name="dialog_open">Open App</string>
+    <string name="wallpaper_title">Choose Theme Background</string>
+    <string name="theme_ocean">Ocean Night</string>
+    <string name="theme_obsidian">Obsidian Cyan</string>
+    <string name="theme_emerald">Emerald Dark</string>
+    <string name="theme_crimson">Crimson Dusk</string>
+</resources>

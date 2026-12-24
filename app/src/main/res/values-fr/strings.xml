@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aura TV</string>
+    <string name="btn_wallpaper">Fond</string>
+    <string name="btn_settings">Paramètres</string>
+    <string name="section_apps">Applications</string>
+    <string name="dialog_pin">Épingler en haut</string>
+    <string name="dialog_unpin">Désépingler</string>
+    <string name="dialog_info">Infos application</string>
+    <string name="dialog_open">Ouvrir</string>
+    <string name="wallpaper_title">Choisir un thème de fond</string>
+    <string name="theme_ocean">Nuit Océan</string>
+    <string name="theme_obsidian">Obsidienne Cyan</string>
+    <string name="theme_emerald">Émeraude Sombre</string>
+    <string name="theme_crimson">Crépuscule Carmin</string>
+</resources>
