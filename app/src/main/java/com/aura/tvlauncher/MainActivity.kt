@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.SurfaceTexture
+import android.graphics.drawable.ColorDrawable
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.tv.TvContract
@@ -25,10 +26,13 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
@@ -36,7 +40,6 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -44,10 +47,12 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootLayout: View
+    private lateinit var bgWebView: WebView
     private lateinit var bgVideoView: TextureView
     private lateinit var bgImageView: ImageView
     private lateinit var scrimTop: View
@@ -57,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var clockTimeText: TextClock
     private lateinit var clockDateText: TextClock
     private lateinit var nextPrayerText: TextView
+    private lateinit var weatherText: TextView
     private lateinit var hintText: TextView
     private lateinit var adhanBanner: TextView
     private lateinit var topButtons: List<Button>
@@ -71,9 +77,20 @@ class MainActivity : AppCompatActivity() {
     private var bgVideoPlayer: MediaPlayer? = null
     private var bgSurface: Surface? = null
     private var lastAdhanTriggeredKey = ""
+    private var lastWeatherFetchMs = 0L
 
     private var activeAccentColor: Int = Color.parseColor("#38BDF8")
     private var activeTextColor: Int = Color.WHITE
+
+    private data class LiveHtmlTheme(val file: String, val accentHex: String, val textHex: String, val isLight: Boolean)
+
+    private val liveHtmlThemes = listOf(
+        LiveHtmlTheme("aurora.html",        "#2DD4BF", "#F8FAFC", false),
+        LiveHtmlTheme("rain.html",          "#38BDF8", "#F8FAFC", false),
+        LiveHtmlTheme("cosmos.html",        "#A78BFA", "#F8FAFC", false),
+        LiveHtmlTheme("sunset.html",        "#FBBF24", "#FFFBEB", false),
+        LiveHtmlTheme("minimal_light.html", "#E11D48", "#0F172A", true)
+    )
 
     private data class GlassTheme(val drawable: Int, val accentHex: String, val textHex: String)
 
@@ -103,9 +120,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val prayerTick = object : Runnable {
+    private val tickRunnable = object : Runnable {
         override fun run() {
             updateNextPrayerUIAndCheckAdhan()
+            if (System.currentTimeMillis() - lastWeatherFetchMs > 30 * 60_000L) {
+                fetchWeatherAsync()
+            }
             uiHandler.postDelayed(this, 30_000L)
         }
     }
@@ -115,6 +135,12 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         rootLayout = findViewById(R.id.rootLayout)
+        bgWebView = findViewById(R.id.bgWebView)
+        bgWebView.settings.javaScriptEnabled = true
+        bgWebView.setBackgroundColor(Color.TRANSPARENT)
+        bgWebView.isFocusable = false
+        bgWebView.isFocusableInTouchMode = false
+        bgWebView.isClickable = false
         bgVideoView = findViewById(R.id.bgVideoView)
         bgImageView = findViewById(R.id.bgImageView)
         scrimTop = findViewById(R.id.scrimTop)
@@ -124,27 +150,31 @@ class MainActivity : AppCompatActivity() {
         clockTimeText = findViewById(R.id.clockTimeText)
         clockDateText = findViewById(R.id.clockDateText)
         nextPrayerText = findViewById(R.id.nextPrayerText)
+        weatherText = findViewById(R.id.weatherText)
         hintText = findViewById(R.id.hintText)
         adhanBanner = findViewById(R.id.adhanBanner)
 
-        val btnSources = findViewById<Button>(R.id.btnSources)
-        val btnPrayer = findViewById<Button>(R.id.btnPrayer)
-        val btnWallpaper = findViewById<Button>(R.id.btnWallpaper)
         val btnSettings = findViewById<Button>(R.id.btnSettings)
-        topButtons = listOf(btnSources, btnPrayer, btnWallpaper, btnSettings)
+        val btnWallpaper = findViewById<Button>(R.id.btnWallpaper)
+        val btnPrayer = findViewById<Button>(R.id.btnPrayer)
+        val btnSources = findViewById<Button>(R.id.btnSources)
+        // الترتيب المطلوب: الإعدادات · الخلفيات · الأذان · المصادر
+        topButtons = listOf(btnSettings, btnWallpaper, btnPrayer, btnSources)
 
-        btnSources.setOnClickListener { showSourcesDialog() }
-        btnPrayer.setOnClickListener { showPrayerDialog() }
-        btnWallpaper.setOnClickListener { showWallpaperAndThemeMenu() }
         btnSettings.setOnClickListener { showAuraSettingsMenu() }
+        btnWallpaper.setOnClickListener { showWallpaperAndThemeMenu() }
+        btnPrayer.setOnClickListener { showPrayerDialog() }
+        btnSources.setOnClickListener { showSourcesDialog() }
         adhanBanner.setOnClickListener { stopAdhan() }
 
         wireTopButtons()
         setupVideoTextureListener()
         applySavedBackgroundAndTheme()
         loadApps()
+        showCachedWeather()
         fetchPrayerTimesAsync()
-        uiHandler.post(prayerTick)
+        fetchWeatherAsync()
+        uiHandler.post(tickRunnable)
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
@@ -153,6 +183,40 @@ class MainActivity : AppCompatActivity() {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(this, pkgReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+    }
+
+    // ─── نافذة زجاجية أنيقة موحّدة (بدل الصندوق الرمادي الكئيب) ───
+    private fun showGlassListDialog(
+        title: String,
+        items: Array<String>,
+        subtitle: String? = null,
+        onSelect: (Int) -> Unit
+    ) {
+        val view = layoutInflater.inflate(R.layout.dialog_glass_list, null)
+        view.findViewById<TextView>(R.id.dlgTitle).text = title
+        val sub = view.findViewById<TextView>(R.id.dlgSubtitle)
+        if (!subtitle.isNullOrBlank()) {
+            sub.text = subtitle
+            sub.visibility = View.VISIBLE
+        }
+        val listView = view.findViewById<ListView>(R.id.dlgList)
+        listView.adapter = ArrayAdapter(this, R.layout.dialog_glass_item, items)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(view)
+            .create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        listView.setOnItemClickListener { _, _, position, _ ->
+            dialog.dismiss()
+            onSelect(position)
+        }
+        dialog.show()
+        listView.post { listView.requestFocus() }
+    }
+
+    private fun showGlassMessage(title: String, message: String) {
+        showGlassListDialog(title, arrayOf("موافق / OK"), subtitle = message) {}
     }
 
     private fun wireTopButtons() {
@@ -207,18 +271,21 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         try { bgVideoPlayer?.start() } catch (_: Exception) {}
+        try { bgWebView.onResume() } catch (_: Exception) {}
     }
 
     override fun onPause() {
         super.onPause()
         try { bgVideoPlayer?.pause() } catch (_: Exception) {}
+        try { bgWebView.onPause() } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        uiHandler.removeCallbacks(prayerTick)
+        uiHandler.removeCallbacks(tickRunnable)
         stopAdhan()
         stopBackgroundVideo()
+        try { bgWebView.destroy() } catch (_: Exception) {}
         try { unregisterReceiver(pkgReceiver) } catch (_: Exception) {}
     }
 
@@ -229,17 +296,27 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val inTopBar = topButtons.any { it.hasFocus() }
-        if (inTopBar) {
-            focusReels()
-        } else {
-            focusTopBar()
-        }
+        if (inTopBar) focusReels() else focusTopBar()
     }
 
-    // ─── الخلفية (فيديو متحرك / صورة / ثيم جاهز) وتكييف الألوان والظل ───
+    // ─── الخلفية وتكييف الألوان والظل ───
     private fun applySavedBackgroundAndTheme() {
+        val htmlThemeFile = prefs.getString("bg_html_theme", "aurora.html") ?: "aurora.html"
         val videoUri = prefs.getString("bg_video_uri", "") ?: ""
         val imageUri = prefs.getString("bg_image_uri", "") ?: ""
+
+        if (htmlThemeFile.isNotEmpty()) {
+            stopBackgroundVideo()
+            bgVideoView.visibility = View.GONE
+            bgImageView.visibility = View.GONE
+            val match = liveHtmlThemes.firstOrNull { it.file == htmlThemeFile } ?: liveHtmlThemes.first()
+            bgWebView.visibility = View.VISIBLE
+            bgWebView.loadUrl("file:///android_asset/themes/${match.file}")
+            applyColors(Color.parseColor(match.accentHex), Color.parseColor(match.textHex), isLightBg = match.isLight)
+            return
+        }
+
+        bgWebView.visibility = View.GONE
 
         if (videoUri.isNotEmpty()) {
             bgImageView.visibility = View.GONE
@@ -264,8 +341,7 @@ class MainActivity : AppCompatActivity() {
                         return
                     }
                 }
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
 
         bgImageView.visibility = View.GONE
@@ -288,16 +364,14 @@ class MainActivity : AppCompatActivity() {
                 setOnErrorListener { _, _, _ -> true }
                 prepareAsync()
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
     }
 
     private fun stopBackgroundVideo() {
         try {
             bgVideoPlayer?.stop()
             bgVideoPlayer?.release()
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         bgVideoPlayer = null
     }
 
@@ -308,11 +382,8 @@ class MainActivity : AppCompatActivity() {
                 mmr.setDataSource(this, uri)
                 val frame = mmr.getFrameAtTime(1_000_000)
                 mmr.release()
-                if (frame != null) {
-                    uiHandler.post { applyAdaptiveColorsFromBitmap(frame) }
-                }
-            } catch (_: Exception) {
-            }
+                if (frame != null) uiHandler.post { applyAdaptiveColorsFromBitmap(frame) }
+            } catch (_: Exception) {}
         }
     }
 
@@ -336,16 +407,13 @@ class MainActivity : AppCompatActivity() {
         Color.RGBToHSV(r, g, b, hsv)
         hsv[1] = hsv[1].coerceAtLeast(0.60f)
         hsv[2] = if (isLight) 0.42f else 0.96f
-        val accent = Color.HSVToColor(hsv)
-        val textCol = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
-        applyColors(accent, textCol, isLightBg = isLight)
+        applyColors(Color.HSVToColor(hsv), if (isLight) Color.parseColor("#0F172A") else Color.WHITE, isLightBg = isLight)
     }
 
     private fun applyColors(accent: Int, textColor: Int, isLightBg: Boolean) {
         activeAccentColor = accent
         activeTextColor = textColor
 
-        // تبديل الظل والتدرج تلقائياً: هالة بيضاء ناعمة للخلفية الفاتحة / ظل داكن للخلفية الداكنة
         val shadowColor = if (isLightBg) Color.argb(235, 255, 255, 255) else Color.argb(215, 0, 0, 0)
         val shadowRadius = if (isLightBg) 8f else 6f
         scrimTop.setBackgroundResource(if (isLightBg) R.drawable.scrim_top_light else R.drawable.scrim_top)
@@ -353,18 +421,16 @@ class MainActivity : AppCompatActivity() {
 
         clockTimeText.setTextColor(textColor)
         clockTimeText.setShadowLayer(shadowRadius, 0f, 1.5f, shadowColor)
-
         clockDateText.setTextColor(textColor)
         clockDateText.setShadowLayer(shadowRadius, 0f, 1f, shadowColor)
-
         nextPrayerText.setTextColor(accent)
         nextPrayerText.setShadowLayer(shadowRadius, 0f, 1f, shadowColor)
-
+        weatherText.setTextColor(textColor)
+        weatherText.setShadowLayer(shadowRadius, 0f, 1f, shadowColor)
         focusedAppTitle.setTextColor(textColor)
         focusedAppTitle.setShadowLayer(shadowRadius, 0f, 1.5f, shadowColor)
-
-        hintText.setTextColor(Color.argb(180, Color.red(textColor), Color.green(textColor), Color.blue(textColor)))
-        hintText.setShadowLayer(4f, 0f, 1f, shadowColor)
+        hintText.setTextColor(Color.argb(230, Color.red(textColor), Color.green(textColor), Color.blue(textColor)))
+        hintText.setShadowLayer(6f, 0f, 1.5f, shadowColor)
 
         for (btn in topButtons) {
             btn.setTextColor(if (btn.hasFocus()) accent else textColor)
@@ -375,41 +441,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ─── الخلفيات ───
     private fun showWallpaperAndThemeMenu() {
         val options = arrayOf(
+            getString(R.string.wp_live_aurora),
+            getString(R.string.wp_live_rain),
+            getString(R.string.wp_live_cosmos),
+            getString(R.string.wp_live_sunset),
+            getString(R.string.wp_live_light),
             getString(R.string.wp_pick_image),
             getString(R.string.wp_pick_video),
             getString(R.string.theme_ocean),
             getString(R.string.theme_obsidian),
             getString(R.string.theme_emerald),
             getString(R.string.theme_crimson),
-            getString(R.string.theme_gold),
-            getString(R.string.wp_reset)
+            getString(R.string.theme_gold)
         )
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.wallpaper_title))
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> pickDocument("image/*", REQ_BG_IMAGE)
-                    1 -> pickDocument("video/*", REQ_BG_VIDEO)
-                    in 2..6 -> {
-                        prefs.edit()
-                            .putInt("theme_idx", which - 2)
-                            .putString("bg_image_uri", "")
-                            .putString("bg_video_uri", "")
-                            .apply()
-                        applySavedBackgroundAndTheme()
-                    }
-                    7 -> {
-                        prefs.edit()
-                            .putString("bg_image_uri", "")
-                            .putString("bg_video_uri", "")
-                            .apply()
-                        applySavedBackgroundAndTheme()
-                    }
+        showGlassListDialog(getString(R.string.wallpaper_title), options) { which ->
+            when (which) {
+                in 0..4 -> {
+                    prefs.edit()
+                        .putString("bg_html_theme", liveHtmlThemes[which].file)
+                        .putString("bg_image_uri", "")
+                        .putString("bg_video_uri", "")
+                        .apply()
+                    applySavedBackgroundAndTheme()
+                }
+                5 -> pickDocument("image/*", REQ_BG_IMAGE)
+                6 -> pickDocument("video/*", REQ_BG_VIDEO)
+                in 7..11 -> {
+                    prefs.edit()
+                        .putInt("theme_idx", which - 7)
+                        .putString("bg_html_theme", "")
+                        .putString("bg_image_uri", "")
+                        .putString("bg_video_uri", "")
+                        .apply()
+                    applySavedBackgroundAndTheme()
                 }
             }
-            .show()
+        }
     }
 
     private fun pickDocument(mime: String, requestCode: Int) {
@@ -424,133 +494,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ─── إعدادات Aura TV المستقلة + أدوات متقدمة (Root / ADB / الذاكرة) ───
+    // ─── إعدادات (مبسّطة ونظيفة تماماً حسب الطلب) ───
     private fun showAuraSettingsMenu() {
         val items = arrayOf(
             getString(R.string.set_manage_apps),
             getString(R.string.set_install_apk),
-            getString(R.string.set_wallpaper),
             getString(R.string.set_prayer),
-            getString(R.string.set_reel_count),
-            getString(R.string.set_power_tools),
-            getString(R.string.set_system_settings)
+            getString(R.string.set_wallpaper),
+            getString(R.string.set_power_tools)
         )
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.settings_title))
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> showManageAppsDialog()
-                    1 -> pickDocument("application/vnd.android.package-archive", REQ_INSTALL_APK)
-                    2 -> showWallpaperAndThemeMenu()
-                    3 -> showPrayerDialog()
-                    4 -> showReelCountPicker()
-                    5 -> showPowerToolsMenu()
-                    6 -> openSystemSettings()
-                }
-            }
-            .show()
-    }
-
-    // ─── فحص الروت وتنفيذ الأوامر الآمنة ───
-    private fun isDeviceRooted(): Boolean {
-        val paths = listOf(
-            "/system/bin/su", "/system/xbin/su", "/sbin/su",
-            "/system/su", "/system/app/Superuser.apk", "/data/local/su"
-        )
-        if (paths.any { File(it).exists() }) return true
-        return try {
-            val p = Runtime.getRuntime().exec(arrayOf("which", "su"))
-            val out = p.inputStream.bufferedReader().readText().trim()
-            p.waitFor()
-            out.isNotEmpty()
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun runSuCommand(cmd: String, onDone: (Boolean, String) -> Unit) {
-        thread {
-            try {
-                val proc = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-                val out = proc.inputStream.bufferedReader().readText().trim()
-                val code = proc.waitFor()
-                uiHandler.post { onDone(code == 0, out) }
-            } catch (e: Exception) {
-                uiHandler.post { onDone(false, e.message ?: "error") }
+        showGlassListDialog(getString(R.string.settings_title), items) { which ->
+            when (which) {
+                0 -> showManageAppsDialog()
+                1 -> pickDocument("application/vnd.android.package-archive", REQ_INSTALL_APK)
+                2 -> showPrayerDialog()
+                3 -> showWallpaperAndThemeMenu()
+                4 -> showAdvancedToolsMenu()
             }
         }
     }
 
-    private fun showAdbCommandDialog(cmd: String) {
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.pwr_adb_guide))
-            .setMessage("${getString(R.string.pwr_need_root)}\n\nadb shell $cmd")
-            .setPositiveButton("OK", null)
-            .show()
-    }
-
-    private fun showPowerToolsMenu() {
-        val rooted = isDeviceRooted()
-        val statusLine = if (rooted) getString(R.string.pwr_root_yes) else getString(R.string.pwr_root_no)
+    // ─── أدوات متقدمة: فقط خياران آمنان (تعيين كواجهة افتراضية + حالة الذاكرة) ───
+    private fun showAdvancedToolsMenu() {
         val items = arrayOf(
-            getString(R.string.pwr_ram),
             getString(R.string.pwr_default_home),
-            getString(R.string.pwr_freeze_app),
-            getString(R.string.pwr_enable_app),
-            getString(R.string.pwr_reboot),
-            getString(R.string.pwr_adb_guide)
+            getString(R.string.pwr_ram)
         )
-        AlertDialog.Builder(this)
-            .setTitle("${getString(R.string.power_title)}\n$statusLine")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> cleanRamAndShowInfo()
-                    1 -> {
-                        val cmd = "cmd package set-home-activity $packageName/.MainActivity"
-                        if (rooted) {
-                            runSuCommand(cmd) { ok, _ ->
-                                Toast.makeText(this, if (ok) getString(R.string.pwr_done) else cmd, Toast.LENGTH_SHORT).show()
-                            }
-                        } else {
-                            try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } catch (_: Exception) {
-                                showAdbCommandDialog(cmd)
-                            }
-                        }
-                    }
-                    2 -> pickAppToFreeze(rooted, enable = false)
-                    3 -> pickAppToFreeze(rooted, enable = true)
-                    4 -> {
-                        if (rooted) {
-                            runSuCommand("reboot") { _, _ -> }
-                        } else {
-                            showAdbCommandDialog("reboot")
-                        }
-                    }
-                    5 -> {
-                        val guide = buildString {
-                            append("1) Default Home:\n")
-                            append("adb shell cmd package set-home-activity $packageName/.MainActivity\n\n")
-                            append("2) Freeze App:\n")
-                            append("adb shell pm disable-user --user 0 <package>\n\n")
-                            append("3) Restore App:\n")
-                            append("adb shell pm enable <package>\n\n")
-                            append("4) Faster TV UI (0.5x):\n")
-                            append("adb shell settings put global window_animation_scale 0.5\n")
-                            append("adb shell settings put global transition_animation_scale 0.5\n")
-                            append("adb shell settings put global animator_duration_scale 0.5")
-                        }
-                        AlertDialog.Builder(this)
-                            .setTitle(getString(R.string.pwr_adb_guide))
-                            .setMessage(guide)
-                            .setPositiveButton("OK", null)
-                            .show()
+        showGlassListDialog(getString(R.string.power_title), items) { which ->
+            when (which) {
+                0 -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                    } catch (_: Exception) {
+                        try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
                     }
                 }
+                1 -> showRamInfo()
             }
-            .show()
+        }
     }
 
-    private fun cleanRamAndShowInfo() {
+    private fun showRamInfo() {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val before = ActivityManager.MemoryInfo()
         am.getMemoryInfo(before)
@@ -562,64 +546,20 @@ class MainActivity : AppCompatActivity() {
         val availMb = after.availMem / (1024 * 1024)
         val totalMb = after.totalMem / (1024 * 1024)
         val freedMb = ((after.availMem - before.availMem).coerceAtLeast(0L)) / (1024 * 1024)
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.pwr_ram))
-            .setMessage("RAM: $availMb MB / $totalMb MB\nFreed: +$freedMb MB")
-            .setPositiveButton("OK", null)
-            .show()
-    }
-
-    private fun pickAppToFreeze(rooted: Boolean, enable: Boolean) {
-        if (currentApps.isEmpty()) return
-        val names = currentApps.map { it.label }.toTypedArray()
-        val title = if (enable) getString(R.string.pwr_enable_app) else getString(R.string.pwr_freeze_app)
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setItems(names) { _, which ->
-                val pkg = currentApps[which].packageName
-                val cmd = if (enable) "pm enable $pkg" else "pm disable-user --user 0 $pkg"
-                if (rooted) {
-                    runSuCommand(cmd) { ok, out ->
-                        Toast.makeText(this, if (ok) getString(R.string.pwr_done) else out, Toast.LENGTH_SHORT).show()
-                        loadApps()
-                    }
-                } else {
-                    showAdbCommandDialog(cmd)
-                }
-            }
-            .show()
+        showGlassMessage(getString(R.string.pwr_ram), "المتاح: $availMb MB / $totalMb MB\nتم تحرير: +$freedMb MB")
     }
 
     private fun showManageAppsDialog() {
         if (currentApps.isEmpty()) return
         val names = currentApps.map { (if (it.isPinned) "★ " else "") + it.label }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.set_manage_apps))
-            .setItems(names) { _, which -> showAppOptions(currentApps[which]) }
-            .show()
+        showGlassListDialog(getString(R.string.set_manage_apps), names) { which ->
+            showAppOptions(currentApps[which])
+        }
     }
 
-    private fun showReelCountPicker() {
-        val labels = arrayOf(getString(R.string.set_reel_auto), "3", "4", "5", "6", "7")
-        val vals = intArrayOf(0, 3, 4, 5, 6, 7)
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.set_reel_count))
-            .setItems(labels) { _, which ->
-                prefs.edit().putInt("reel_count_override", vals[which]).apply()
-                buildVaultReels(currentApps)
-            }
-            .show()
-    }
-
-    private fun openSystemSettings() {
-        try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
-    }
-
-    // ─── بناء البكرات المستقلة بدون أي إطارات ───
+    // ─── البكرات المستقلة ───
     private fun computeReelCount(appCount: Int): Int {
         if (appCount <= 0) return 0
-        val override = prefs.getInt("reel_count_override", 0)
-        if (override in 3..7) return minOf(override, appCount)
         val dm = resources.displayMetrics
         val widthDp = dm.widthPixels / dm.density
         val ideal = when {
@@ -680,7 +620,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ─── المصادر: HDMI / USB / Live TV ───
+    // ─── المصادر ───
     private fun showSourcesDialog() {
         val labels = mutableListOf<String>()
         val actions = mutableListOf<() -> Unit>()
@@ -731,10 +671,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.sources_title))
-            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
-            .show()
+        showGlassListDialog(getString(R.string.sources_title), labels.toTypedArray()) { which ->
+            actions[which]()
+        }
     }
 
     // ─── الترتيب والتثبيت والنقل والحذف ───
@@ -831,28 +770,76 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.dialog_uninstall),
             getString(R.string.dialog_info)
         )
-        AlertDialog.Builder(this)
-            .setTitle(item.label)
-            .setItems(opts) { _, w ->
-                when (w) {
-                    0 -> launchApp(item)
-                    1 -> togglePin(item.packageName)
-                    2 -> moveApp(item.packageName, -1)
-                    3 -> moveApp(item.packageName, 1)
-                    4 -> try {
-                        startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${item.packageName}")))
-                    } catch (_: Exception) {}
-                    5 -> try {
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.parse("package:${item.packageName}")
-                        })
-                    } catch (_: Exception) {}
-                }
+        showGlassListDialog(item.label, opts) { w ->
+            when (w) {
+                0 -> launchApp(item)
+                1 -> togglePin(item.packageName)
+                2 -> moveApp(item.packageName, -1)
+                3 -> moveApp(item.packageName, 1)
+                4 -> try { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${item.packageName}"))) } catch (_: Exception) {}
+                5 -> try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${item.packageName}")
+                    })
+                } catch (_: Exception) {}
             }
-            .show()
+        }
     }
 
-    // ─── مواقيت الصلاة حسب البلد + اختيار المؤذن والأذان ───
+    // ─── الطقس ودرجة الحرارة (Open-Meteo مجاني لكل مدن العالم بدون مفتاح) ───
+    private fun showCachedWeather() {
+        val cached = prefs.getString("weather_display", "") ?: ""
+        weatherText.text = cached
+    }
+
+    private fun wmoToArabic(code: Int): String = when (code) {
+        0 -> "☀️ صحو"
+        1, 2 -> "🌤 غائم جزئياً"
+        3 -> "☁️ غائم"
+        45, 48 -> "🌫 ضباب"
+        51, 53, 55, 61, 63, 65, 80, 81, 82 -> "🌧 ممطر"
+        71, 73, 75, 77, 85, 86 -> "❄️ ثلوج"
+        95, 96, 99 -> "⛈ عاصفة"
+        else -> "🌤 معتدل"
+    }
+
+    private fun fetchWeatherAsync() {
+        val city = prefs.getString("prayer_city", "Algiers") ?: "Algiers"
+        lastWeatherFetchMs = System.currentTimeMillis()
+        thread {
+            try {
+                val q = URLEncoder.encode(city, "UTF-8")
+                val geoUrl = URL("https://geocoding-api.open-meteo.com/v1/search?name=$q&count=1&format=json")
+                val geoConn = (geoUrl.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000; readTimeout = 8000
+                }
+                val geoBody = geoConn.inputStream.bufferedReader().readText()
+                geoConn.disconnect()
+                val results = JSONObject(geoBody).optJSONArray("results") ?: return@thread
+                if (results.length() == 0) return@thread
+                val first = results.getJSONObject(0)
+                val lat = first.getDouble("latitude")
+                val lon = first.getDouble("longitude")
+
+                val wxUrl = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code")
+                val wxConn = (wxUrl.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000; readTimeout = 8000
+                }
+                val wxBody = wxConn.inputStream.bufferedReader().readText()
+                wxConn.disconnect()
+                val cur = JSONObject(wxBody).getJSONObject("current")
+                val temp = cur.getDouble("temperature_2m").roundToInt()
+                val code = cur.getInt("weather_code")
+                val display = "${wmoToArabic(code)}  $temp°"
+                prefs.edit().putString("weather_display", display).apply()
+                uiHandler.post { weatherText.text = display }
+            } catch (_: Exception) {
+                uiHandler.post { showCachedWeather() }
+            }
+        }
+    }
+
+    // ─── مواقيت الصلاة لكل دول العالم + اختيار المؤذن والأذان ───
     private fun fetchPrayerTimesAsync() {
         val city = prefs.getString("prayer_city", "Algiers") ?: "Algiers"
         val country = prefs.getString("prayer_country", "Algeria") ?: "Algeria"
@@ -860,10 +847,9 @@ class MainActivity : AppCompatActivity() {
             try {
                 val c = URLEncoder.encode(city, "UTF-8")
                 val co = URLEncoder.encode(country, "UTF-8")
-                val url = URL("https://api.aladhan.com/v1/timingsByCity?city=$c&country=$co&method=19")
+                val url = URL("https://api.aladhan.com/v1/timingsByCity?city=$c&country=$co&method=3")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
+                    connectTimeout = 8000; readTimeout = 8000
                 }
                 val body = conn.inputStream.bufferedReader().readText()
                 conn.disconnect()
@@ -893,7 +879,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateNextPrayerUIAndCheckAdhan() {
         val list = prayerList().filter { it.second.contains(":") }
         if (list.isEmpty()) {
-            nextPrayerText.text = prefs.getString("prayer_city", "Algeria") ?: ""
+            nextPrayerText.text = prefs.getString("prayer_city", "") ?: ""
             return
         }
         val now = SimpleDateFormat("HH:mm", Locale.US).format(Calendar.getInstance().time)
@@ -948,8 +934,10 @@ class MainActivity : AppCompatActivity() {
     private fun showPrayerDialog() {
         val city = prefs.getString("prayer_city", "Algiers") ?: "Algiers"
         val country = prefs.getString("prayer_country", "Algeria") ?: "Algeria"
-        val times = prayerList().joinToString("\n") { "${it.first}:  ${if (it.second.isEmpty()) "--:--" else it.second}" }
+        val times = prayerList().joinToString("   |   ") { "${it.first} ${if (it.second.isEmpty()) "--:--" else it.second}" }
         val adhanOn = prefs.getBoolean("adhan_enabled", true)
+        val wx = prefs.getString("weather_display", "") ?: ""
+        val sub = if (wx.isNotEmpty()) "$city, $country  •  $wx\n$times" else "$city, $country\n$times"
 
         val options = arrayOf(
             getString(R.string.prayer_location),
@@ -957,21 +945,17 @@ class MainActivity : AppCompatActivity() {
             if (adhanOn) getString(R.string.prayer_adhan_on) else getString(R.string.prayer_adhan_off),
             getString(R.string.prayer_custom_mp3)
         )
-        AlertDialog.Builder(this)
-            .setTitle("${getString(R.string.prayer_title)} ($city, $country)")
-            .setMessage(times)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> showLocationInputDialog()
-                    1 -> showMuezzinPicker()
-                    2 -> {
-                        prefs.edit().putBoolean("adhan_enabled", !adhanOn).apply()
-                        showPrayerDialog()
-                    }
-                    3 -> pickDocument("audio/*", REQ_ADHAN_MP3)
+        showGlassListDialog(getString(R.string.prayer_title), options, subtitle = sub) { which ->
+            when (which) {
+                0 -> showLocationInputDialog()
+                1 -> showMuezzinPicker()
+                2 -> {
+                    prefs.edit().putBoolean("adhan_enabled", !adhanOn).apply()
+                    showPrayerDialog()
                 }
+                3 -> pickDocument("audio/*", REQ_ADHAN_MP3)
             }
-            .show()
+        }
     }
 
     private fun showLocationInputDialog() {
@@ -981,42 +965,61 @@ class MainActivity : AppCompatActivity() {
             "Algiers, Algeria",
             "Oran, Algeria",
             "Constantine, Algeria",
-            "Tunis, Tunisia",
             "Casablanca, Morocco",
+            "Rabat, Morocco",
+            "Tunis, Tunisia",
+            "Tripoli, Libya",
             "Cairo, Egypt",
             "Makkah, Saudi Arabia",
-            "Custom..."
+            "Madinah, Saudi Arabia",
+            "Riyadh, Saudi Arabia",
+            "Dubai, UAE",
+            "Doha, Qatar",
+            "Kuwait City, Kuwait",
+            "Amman, Jordan",
+            "Jerusalem, Palestine",
+            "Baghdad, Iraq",
+            "Istanbul, Turkey",
+            "Paris, France",
+            "Madrid, Spain",
+            "Berlin, Germany",
+            "London, UK",
+            "New York, USA",
+            "Toronto, Canada",
+            "Kuala Lumpur, Malaysia",
+            "Jakarta, Indonesia",
+            "إدخال مدينة ودولة أخرى..."
         )
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.prayer_location))
-            .setItems(presets) { _, which ->
-                if (which == presets.lastIndex) {
-                    val box = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(32, 16, 32, 8)
-                    }
-                    val etCity = EditText(this).apply { hint = "City (e.g. Djemorah)" }
-                    val etCountry = EditText(this).apply { hint = "Country (e.g. Algeria)" }
-                    box.addView(etCity)
-                    box.addView(etCountry)
-                    AlertDialog.Builder(this)
-                        .setTitle(getString(R.string.prayer_location))
-                        .setView(box)
-                        .setPositiveButton("OK") { _, _ ->
-                            val c = etCity.text.toString().trim().ifEmpty { "Algiers" }
-                            val co = etCountry.text.toString().trim().ifEmpty { "Algeria" }
-                            prefs.edit().putString("prayer_city", c).putString("prayer_country", co).apply()
-                            fetchPrayerTimesAsync()
-                        }
-                        .show()
-                } else {
-                    val parts = presets[which].split(",").map { it.trim() }
-                    prefs.edit().putString("prayer_city", parts[0]).putString("prayer_country", parts[1]).apply()
-                    nextPrayerText.text = getString(R.string.prayer_loading)
-                    fetchPrayerTimesAsync()
+        showGlassListDialog(getString(R.string.prayer_location), presets) { which ->
+            if (which == presets.lastIndex) {
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(40, 20, 40, 8)
                 }
+                val etCity = EditText(this).apply { hint = "City (e.g. Paris, Tokyo, Algiers)" }
+                val etCountry = EditText(this).apply { hint = "Country (e.g. France, Japan, Algeria)" }
+                box.addView(etCity)
+                box.addView(etCountry)
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.prayer_location))
+                    .setView(box)
+                    .setPositiveButton("OK") { _, _ ->
+                        val c = etCity.text.toString().trim().ifEmpty { "Algiers" }
+                        val co = etCountry.text.toString().trim().ifEmpty { "Algeria" }
+                        prefs.edit().putString("prayer_city", c).putString("prayer_country", co).apply()
+                        nextPrayerText.text = getString(R.string.prayer_loading)
+                        fetchPrayerTimesAsync()
+                        fetchWeatherAsync()
+                    }
+                    .show()
+            } else {
+                val parts = presets[which].split(",").map { it.trim() }
+                prefs.edit().putString("prayer_city", parts[0]).putString("prayer_country", parts[1]).apply()
+                nextPrayerText.text = getString(R.string.prayer_loading)
+                fetchPrayerTimesAsync()
+                fetchWeatherAsync()
             }
-            .show()
+        }
     }
 
     private fun showMuezzinPicker() {
@@ -1026,13 +1029,10 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.muezzin_quds),
             getString(R.string.muezzin_silent)
         )
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.prayer_muezzin))
-            .setItems(names) { _, which ->
-                prefs.edit().putInt("muezzin_idx", which).putString("custom_adhan_uri", "").apply()
-                Toast.makeText(this, names[which], Toast.LENGTH_SHORT).show()
-            }
-            .show()
+        showGlassListDialog(getString(R.string.prayer_muezzin), names) { which ->
+            prefs.edit().putInt("muezzin_idx", which).putString("custom_adhan_uri", "").apply()
+            Toast.makeText(this, names[which], Toast.LENGTH_SHORT).show()
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -1050,11 +1050,11 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.prayer_muezzin), Toast.LENGTH_SHORT).show()
             }
             REQ_BG_IMAGE -> {
-                prefs.edit().putString("bg_image_uri", uri.toString()).putString("bg_video_uri", "").apply()
+                prefs.edit().putString("bg_image_uri", uri.toString()).putString("bg_video_uri", "").putString("bg_html_theme", "").apply()
                 applySavedBackgroundAndTheme()
             }
             REQ_BG_VIDEO -> {
-                prefs.edit().putString("bg_video_uri", uri.toString()).putString("bg_image_uri", "").apply()
+                prefs.edit().putString("bg_video_uri", uri.toString()).putString("bg_image_uri", "").putString("bg_html_theme", "").apply()
                 applySavedBackgroundAndTheme()
             }
             REQ_INSTALL_APK -> {

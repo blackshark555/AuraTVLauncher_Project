@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;
+background:linear-gradient(160deg,#070b1e 0%,#0b1936 55%,#141132 100%);}
+.glow{position:absolute;width:65vw;height:65vw;border-radius:50%;filter:blur(95px);opacity:0.26;
+background:#38bdf8;left:-15vw;top:-15vw;}
+.glow2{position:absolute;width:55vw;height:55vw;border-radius:50%;filter:blur(95px);opacity:0.22;
+background:#a855f7;right:-10vw;bottom:-15vw;}
+canvas{position:absolute;inset:0;width:100%;height:100%;}
+</style></head><body><div class="glow"></div><div class="glow2"></div><canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+let w,h;function rs(){w=c.width=innerWidth;h=c.height=innerHeight;}rs();addEventListener('resize',rs);
+const d=Array.from({length:65},()=>({x:Math.random()*innerWidth,y:Math.random()*innerHeight,l:14+Math.random()*24,v:4+Math.random()*5,a:0.12+Math.random()*0.28}));
+function loop(){x.clearRect(0,0,w,h);x.lineWidth=1.2;
+for(const p of d){x.strokeStyle='rgba(125,211,252,'+p.a+')';x.beginPath();x.moveTo(p.x,p.y);x.lineTo(p.x-p.l*0.22,p.y+p.l);x.stroke();
+p.y+=p.v;p.x-=p.v*0.22;if(p.y>h){p.y=-30;p.x=Math.random()*(w+120);}}
+requestAnimationFrame(loop);}loop();
+</script></body></html>

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#020617;}
+.wave{position:absolute;width:160%;height:160%;left:-30%;top:-30%;filter:blur(75px);opacity:0.65;
+background:radial-gradient(ellipse at 30% 40%, #10b981 0%, transparent 45%),
+radial-gradient(ellipse at 70% 55%, #06b6d4 0%, transparent 50%),
+radial-gradient(ellipse at 50% 80%, #3b82f6 0%, transparent 45%);
+animation:drift 22s ease-in-out infinite alternate;}
+.wave2{position:absolute;width:140%;height:140%;left:-20%;top:-20%;filter:blur(85px);opacity:0.4;
+background:radial-gradient(ellipse at 65% 30%, #2dd4bf 0%, transparent 48%),
+radial-gradient(ellipse at 25% 70%, #6366f1 0%, transparent 45%);
+animation:drift2 28s ease-in-out infinite alternate;}
+@keyframes drift{0%{transform:translate(-5%,-4%) rotate(0deg) scale(1);}100%{transform:translate(6%,5%) rotate(14deg) scale(1.12);}}
+@keyframes drift2{0%{transform:translate(5%,4%) rotate(0deg) scale(1.08);}100%{transform:translate(-6%,-5%) rotate(-12deg) scale(1);}}
+</style></head><body><div class="wave"></div><div class="wave2"></div></body></html>

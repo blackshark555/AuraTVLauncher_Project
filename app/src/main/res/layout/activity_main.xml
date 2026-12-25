@@ -5,6 +5,16 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_ocean">
 
+    <!-- طبقة الثيمات الحية المدمجة (HTML/CSS/Canvas تعمل دون إنترنت) -->
+    <WebView
+        android:id="@+id/bgWebView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:clickable="false"
+        android:visibility="gone" />
+
     <!-- طبقة الخلفية المتحركة (فيديو MP4 متكرر بصمت) -->
     <TextureView
         android:id="@+id/bgVideoView"
@@ -20,7 +30,7 @@
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
-    <!-- تدرج خفيف جداً في الأعلى والأسفل فقط لضمان وضوح النص فوق أي خلفية -->
+    <!-- تدرج خفيف تلقائي في الأعلى والأسفل -->
     <View
         android:id="@+id/scrimTop"
         android:layout_width="match_parent"
@@ -31,11 +41,11 @@
     <View
         android:id="@+id/scrimBottom"
         android:layout_width="match_parent"
-        android:layout_height="220dp"
+        android:layout_height="235dp"
         android:layout_gravity="bottom"
         android:background="@drawable/scrim_bottom" />
 
-    <!-- الشريط العلوي بدون أي إطارات أو خلفيات — نصوص حرة تتكيف مع الخلفية -->
+    <!-- الشريط العلوي بدون أي إطارات أو خلفيات -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -46,7 +56,7 @@
         android:paddingEnd="48dp"
         android:paddingTop="24dp">
 
-        <!-- الساعة (24 ساعة) + التاريخ + الصلاة القادمة بدون إطار -->
+        <!-- زاوية الساعة (24 ساعة) + التاريخ + الصلاة القادمة + الطقس والحرارة -->
         <LinearLayout
             android:id="@+id/clockGroup"
             android:layout_width="wrap_content"
@@ -70,7 +80,7 @@
 
             <View
                 android:layout_width="1dp"
-                android:layout_height="26dp"
+                android:layout_height="30dp"
                 android:background="#66FFFFFF"
                 android:layout_marginStart="14dp"
                 android:layout_marginEnd="14dp" />
@@ -105,6 +115,19 @@
                     android:shadowDx="0"
                     android:shadowDy="1"
                     android:shadowRadius="4" />
+
+                <TextView
+                    android:id="@+id/weatherText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textColor="#E2E8F0"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:shadowColor="#B3000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="4" />
             </LinearLayout>
         </LinearLayout>
 
@@ -113,33 +136,12 @@
             android:layout_height="1dp"
             android:layout_weight="1" />
 
-        <!-- أزرار علوية بدون أي إطار أو خلفية -->
+        <!-- الترتيب المطلوب: الإعدادات · الخلفيات · الأذان · المصادر -->
         <Button
-            android:id="@+id/btnSources"
+            android:id="@+id/btnSettings"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
-            android:text="@string/btn_sources"
-            android:textColor="#F1F5F9"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textAllCaps="false"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:background="@drawable/frameless_btn_bg"
-            android:stateListAnimator="@null"
-            android:elevation="0dp"
-            android:shadowColor="#CC000000"
-            android:shadowDx="0"
-            android:shadowDy="2"
-            android:shadowRadius="5"
-            android:focusable="true"
-            android:layout_marginEnd="14dp" />
-
-        <Button
-            android:id="@+id/btnPrayer"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:text="@string/btn_prayer"
+            android:text="@string/btn_settings"
             android:textColor="#F1F5F9"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -178,10 +180,31 @@
             android:layout_marginEnd="14dp" />
 
         <Button
-            android:id="@+id/btnSettings"
+            android:id="@+id/btnPrayer"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
-            android:text="@string/btn_settings"
+            android:text="@string/btn_prayer"
+            android:textColor="#F1F5F9"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textAllCaps="false"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:background="@drawable/frameless_btn_bg"
+            android:stateListAnimator="@null"
+            android:elevation="0dp"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="5"
+            android:focusable="true"
+            android:layout_marginEnd="14dp" />
+
+        <Button
+            android:id="@+id/btnSources"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:text="@string/btn_sources"
             android:textColor="#F1F5F9"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -213,7 +236,7 @@
         android:shadowRadius="10"
         android:visibility="gone" />
 
-    <!-- منطقة البكرات المستقلة بدون أي إطار خارجي -->
+    <!-- منطقة البكرات المستقلة بدون أي إطارات -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -222,9 +245,8 @@
         android:gravity="center_horizontal"
         android:paddingStart="48dp"
         android:paddingEnd="48dp"
-        android:paddingBottom="14dp">
+        android:paddingBottom="18dp">
 
-        <!-- اسم التطبيق المحدد بدون إطار -->
         <TextView
             android:id="@+id/focusedAppTitle"
             android:layout_width="wrap_content"
@@ -239,26 +261,26 @@
             android:shadowRadius="6"
             android:layout_marginBottom="4dp" />
 
-        <!-- البكرات العائمة (بدون صندوق كبير ولا فواصل مربعة) -->
         <LinearLayout
             android:id="@+id/reelsContainer"
             android:layout_width="match_parent"
-            android:layout_height="186dp"
+            android:layout_height="182dp"
             android:orientation="horizontal"
             android:layoutDirection="ltr" />
 
-        <!-- تلميح هادئ جداً للتنقل -->
+        <!-- تلميح تحكم أكبر وأوضح للقراءة من بعيد (إصلاح الصورة 02) -->
         <TextView
             android:id="@+id/hintText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/hint_controls"
-            android:textColor="#99FFFFFF"
-            android:textSize="10sp"
-            android:shadowColor="#AA000000"
+            android:textColor="#E2E8F0"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:shadowColor="#CC000000"
             android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="3"
-            android:layout_marginTop="2dp" />
+            android:shadowDy="1.5"
+            android:shadowRadius="5"
+            android:layout_marginTop="8dp" />
     </LinearLayout>
 </FrameLayout>
