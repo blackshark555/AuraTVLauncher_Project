@@ -216,7 +216,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showGlassMessage(title: String, message: String) {
-        showGlassListDialog(title, arrayOf("موافق / OK"), subtitle = message) {}
+        showGlassListDialog(title, arrayOf(getString(R.string.dialog_ok)), subtitle = message) {}
     }
 
     private fun wireTopButtons() {
@@ -441,16 +441,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ─── الخلفيات ───
+    // ─── الخلفيات (1: خلفيات شاشة · 2: خلفيات متحركة · 3: الثيمات) ───
     private fun showWallpaperAndThemeMenu() {
         val options = arrayOf(
+            getString(R.string.wp_pick_image),
+            getString(R.string.wp_pick_video),
             getString(R.string.wp_live_aurora),
             getString(R.string.wp_live_rain),
             getString(R.string.wp_live_cosmos),
             getString(R.string.wp_live_sunset),
             getString(R.string.wp_live_light),
-            getString(R.string.wp_pick_image),
-            getString(R.string.wp_pick_video),
             getString(R.string.theme_ocean),
             getString(R.string.theme_obsidian),
             getString(R.string.theme_emerald),
@@ -459,16 +459,16 @@ class MainActivity : AppCompatActivity() {
         )
         showGlassListDialog(getString(R.string.wallpaper_title), options) { which ->
             when (which) {
-                in 0..4 -> {
+                0 -> pickDocument("image/*", REQ_BG_IMAGE)
+                1 -> pickDocument("video/*", REQ_BG_VIDEO)
+                in 2..6 -> {
                     prefs.edit()
-                        .putString("bg_html_theme", liveHtmlThemes[which].file)
+                        .putString("bg_html_theme", liveHtmlThemes[which - 2].file)
                         .putString("bg_image_uri", "")
                         .putString("bg_video_uri", "")
                         .apply()
                     applySavedBackgroundAndTheme()
                 }
-                5 -> pickDocument("image/*", REQ_BG_IMAGE)
-                6 -> pickDocument("video/*", REQ_BG_VIDEO)
                 in 7..11 -> {
                     prefs.edit()
                         .putInt("theme_idx", which - 7)
@@ -501,7 +501,8 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.set_install_apk),
             getString(R.string.set_prayer),
             getString(R.string.set_wallpaper),
-            getString(R.string.set_power_tools)
+            getString(R.string.set_power_tools),
+            getString(R.string.set_about)
         )
         showGlassListDialog(getString(R.string.settings_title), items) { which ->
             when (which) {
@@ -510,6 +511,27 @@ class MainActivity : AppCompatActivity() {
                 2 -> showPrayerDialog()
                 3 -> showWallpaperAndThemeMenu()
                 4 -> showAdvancedToolsMenu()
+                5 -> showAboutDialog()
+            }
+        }
+    }
+
+    private fun showAboutDialog() {
+        val repoUrl = "https://github.com/blackshark555/AuraTVLauncher_Project"
+        val subtitle = "Aura TV Launcher v2.4.0
+${getString(R.string.about_dev)}
+$repoUrl"
+        val options = arrayOf(
+            getString(R.string.about_github),
+            getString(R.string.dialog_ok)
+        )
+        showGlassListDialog(getString(R.string.about_title), options, subtitle = subtitle) { which ->
+            if (which == 0) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(repoUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this, repoUrl, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -546,7 +568,7 @@ class MainActivity : AppCompatActivity() {
         val availMb = after.availMem / (1024 * 1024)
         val totalMb = after.totalMem / (1024 * 1024)
         val freedMb = ((after.availMem - before.availMem).coerceAtLeast(0L)) / (1024 * 1024)
-        showGlassMessage(getString(R.string.pwr_ram), "المتاح: $availMb MB / $totalMb MB\nتم تحرير: +$freedMb MB")
+        showGlassMessage(getString(R.string.pwr_ram), "${getString(R.string.ram_available)}: $availMb MB / $totalMb MB\n${getString(R.string.ram_freed)}: +$freedMb MB")
     }
 
     private fun showManageAppsDialog() {
@@ -793,14 +815,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun wmoToArabic(code: Int): String = when (code) {
-        0 -> "☀️ صحو"
-        1, 2 -> "🌤 غائم جزئياً"
-        3 -> "☁️ غائم"
-        45, 48 -> "🌫 ضباب"
-        51, 53, 55, 61, 63, 65, 80, 81, 82 -> "🌧 ممطر"
-        71, 73, 75, 77, 85, 86 -> "❄️ ثلوج"
-        95, 96, 99 -> "⛈ عاصفة"
-        else -> "🌤 معتدل"
+        0 -> getString(R.string.wx_clear)
+        1, 2 -> getString(R.string.wx_partly)
+        3 -> getString(R.string.wx_cloudy)
+        45, 48 -> getString(R.string.wx_fog)
+        51, 53, 55, 61, 63, 65, 80, 81, 82 -> getString(R.string.wx_rain)
+        71, 73, 75, 77, 85, 86 -> getString(R.string.wx_snow)
+        95, 96, 99 -> getString(R.string.wx_storm)
+        else -> getString(R.string.wx_mild)
     }
 
     private fun fetchWeatherAsync() {
@@ -988,7 +1010,7 @@ class MainActivity : AppCompatActivity() {
             "Toronto, Canada",
             "Kuala Lumpur, Malaysia",
             "Jakarta, Indonesia",
-            "إدخال مدينة ودولة أخرى..."
+            getString(R.string.prayer_custom_city)
         )
         showGlassListDialog(getString(R.string.prayer_location), presets) { which ->
             if (which == presets.lastIndex) {
@@ -996,14 +1018,14 @@ class MainActivity : AppCompatActivity() {
                     orientation = LinearLayout.VERTICAL
                     setPadding(40, 20, 40, 8)
                 }
-                val etCity = EditText(this).apply { hint = "City (e.g. Paris, Tokyo, Algiers)" }
-                val etCountry = EditText(this).apply { hint = "Country (e.g. France, Japan, Algeria)" }
+                val etCity = EditText(this).apply { hint = getString(R.string.hint_city) }
+                val etCountry = EditText(this).apply { hint = getString(R.string.hint_country) }
                 box.addView(etCity)
                 box.addView(etCountry)
                 AlertDialog.Builder(this)
                     .setTitle(getString(R.string.prayer_location))
                     .setView(box)
-                    .setPositiveButton("OK") { _, _ ->
+                    .setPositiveButton(getString(R.string.dialog_ok)) { _, _ ->
                         val c = etCity.text.toString().trim().ifEmpty { "Algiers" }
                         val co = etCountry.text.toString().trim().ifEmpty { "Algeria" }
                         prefs.edit().putString("prayer_city", c).putString("prayer_country", co).apply()
