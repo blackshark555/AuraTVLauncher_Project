@@ -27,6 +27,7 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -41,6 +42,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -151,6 +154,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         rootLayout = findViewById(R.id.rootLayout)
         bgWebView = findViewById(R.id.bgWebView)
@@ -345,19 +349,12 @@ class MainActivity : AppCompatActivity() {
         stopBackgroundVideo()
         bgVideoView.visibility = View.GONE
 
-        if (imageUri.isNotEmpty()) {
-            try {
-                val uri = Uri.parse(imageUri)
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream)
-                    if (bmp != null) {
-                        bgImageView.setImageBitmap(bmp)
-                        bgImageView.visibility = View.VISIBLE
-                        applyAdaptiveColorsFromBitmap(bmp)
-                        return
-                    }
-                }
-            } catch (_: Exception) {}
+        val localBgFile = File(filesDir, "custom_bg.jpg")
+        if (imageUri.isNotEmpty() || localBgFile.exists()) {
+            if (imageUri.isNotEmpty() || prefs.getBoolean("use_local_bg", false)) {
+                loadImageWallpaperSafely(imageUri, localBgFile)
+                return
+            }
         }
 
         bgImageView.visibility = View.GONE
@@ -365,6 +362,54 @@ class MainActivity : AppCompatActivity() {
         val th = themes[idx]
         rootLayout.setBackgroundResource(th.drawable)
         applyColors(Color.parseColor(th.accentHex), Color.parseColor(th.textHex), isLightBg = false)
+    }
+
+    private fun decodeSampledBitmap(source: () -> java.io.InputStream?, maxW: Int, maxH: Int): Bitmap? {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            source()?.use { BitmapFactory.decodeStream(it, null, opts) }
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+            var sample = 1
+            while (opts.outWidth / sample > maxW || opts.outHeight / sample > maxH) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            source()?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun loadImageWallpaperSafely(imageUri: String, localBgFile: File) {
+        val dm = resources.displayMetrics
+        val maxW = dm.widthPixels.coerceIn(640, 1920)
+        val maxH = dm.heightPixels.coerceIn(360, 1080)
+        thread {
+            val bmp: Bitmap? = if (localBgFile.exists()) {
+                decodeSampledBitmap({ localBgFile.inputStream() }, maxW, maxH)
+            } else if (imageUri.isNotEmpty()) {
+                val uri = Uri.parse(imageUri)
+                decodeSampledBitmap({ contentResolver.openInputStream(uri) }, maxW, maxH)
+            } else {
+                null
+            }
+            uiHandler.post {
+                if (bmp != null && !isFinishing) {
+                    bgImageView.setImageBitmap(bmp)
+                    bgImageView.visibility = View.VISIBLE
+                    applyAdaptiveColorsFromBitmap(bmp)
+                } else {
+                    bgImageView.visibility = View.GONE
+                    val idx = prefs.getInt("theme_idx", 0).coerceIn(0, themes.lastIndex)
+                    val th = themes[idx]
+                    rootLayout.setBackgroundResource(th.drawable)
+                    applyColors(Color.parseColor(th.accentHex), Color.parseColor(th.textHex), isLightBg = false)
+                }
+            }
+        }
     }
 
     private fun startBackgroundVideo(uri: Uri) {
@@ -480,6 +525,7 @@ class MainActivity : AppCompatActivity() {
                 in 2..6 -> {
                     prefs.edit()
                         .putString("bg_html_theme", liveHtmlThemes[which - 2].file)
+                        .putBoolean("use_local_bg", false)
                         .putString("bg_image_uri", "")
                         .putString("bg_video_uri", "")
                         .apply()
@@ -489,6 +535,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit()
                         .putInt("theme_idx", which - 7)
                         .putString("bg_html_theme", "")
+                        .putBoolean("use_local_bg", false)
                         .putString("bg_image_uri", "")
                         .putString("bg_video_uri", "")
                         .apply()
@@ -570,7 +617,8 @@ class MainActivity : AppCompatActivity() {
     private fun showAdvancedToolsMenu() {
         val items = arrayOf(
             getString(R.string.pwr_default_home),
-            getString(R.string.pwr_ram)
+            getString(R.string.pwr_ram),
+            getString(R.string.set_system_settings)
         )
         showGlassListDialog(getString(R.string.power_title), items) { which ->
             when (which) {
@@ -582,6 +630,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 1 -> showRamInfo()
+                2 -> {
+                    try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+                }
             }
         }
     }
@@ -1102,11 +1153,43 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.prayer_muezzin), Toast.LENGTH_SHORT).show()
             }
             REQ_BG_IMAGE -> {
-                prefs.edit().putString("bg_image_uri", uri.toString()).putString("bg_video_uri", "").putString("bg_html_theme", "").apply()
-                applySavedBackgroundAndTheme()
+                val dm = resources.displayMetrics
+                val maxW = dm.widthPixels.coerceIn(640, 1920)
+                val maxH = dm.heightPixels.coerceIn(360, 1080)
+                thread {
+                    val bmp = decodeSampledBitmap({ contentResolver.openInputStream(uri) }, maxW, maxH)
+                    if (bmp != null) {
+                        try {
+                            val outFile = File(filesDir, "custom_bg.jpg")
+                            FileOutputStream(outFile).use { fos ->
+                                bmp.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+                            }
+                            prefs.edit()
+                                .putBoolean("use_local_bg", true)
+                                .putString("bg_image_uri", uri.toString())
+                                .putString("bg_video_uri", "")
+                                .putString("bg_html_theme", "")
+                                .apply()
+                        } catch (_: Throwable) {}
+                        uiHandler.post {
+                            if (!isFinishing) {
+                                stopBackgroundVideo()
+                                bgVideoView.visibility = View.GONE
+                                bgWebView.visibility = View.GONE
+                                bgImageView.setImageBitmap(bmp)
+                                bgImageView.visibility = View.VISIBLE
+                                applyAdaptiveColorsFromBitmap(bmp)
+                            }
+                        }
+                    } else {
+                        uiHandler.post {
+                            Toast.makeText(this, getString(R.string.src_none), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
             REQ_BG_VIDEO -> {
-                prefs.edit().putString("bg_video_uri", uri.toString()).putString("bg_image_uri", "").putString("bg_html_theme", "").apply()
+                prefs.edit().putBoolean("use_local_bg", false).putString("bg_video_uri", uri.toString()).putString("bg_image_uri", "").putString("bg_html_theme", "").apply()
                 applySavedBackgroundAndTheme()
             }
             REQ_INSTALL_APK -> {
