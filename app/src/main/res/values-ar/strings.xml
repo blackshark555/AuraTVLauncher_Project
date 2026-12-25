@@ -52,4 +52,16 @@
     <string name="asr">العصر</string>
     <string name="maghrib">المغرب</string>
     <string name="isha">العشاء</string>
+    <string name="set_power_tools">أدوات متقدمة (Root / ADB / الذاكرة)</string>
+    <string name="power_title">أدوات متقدمة والصلاحيات</string>
+    <string name="pwr_root_yes">حالة الروت: مفعّل (su متاح)</string>
+    <string name="pwr_root_no">حالة الروت: غير مفعّل (وضع ADB الآمن)</string>
+    <string name="pwr_ram">حالة الذاكرة وتحرير التطبيقات الخلفية</string>
+    <string name="pwr_default_home">تعيين Aura TV كواجهة افتراضية</string>
+    <string name="pwr_freeze_app">تجميد تطبيق (Root / أمر ADB)</string>
+    <string name="pwr_enable_app">تفعيل تطبيق مجمّد</string>
+    <string name="pwr_reboot">إعادة تشغيل التلفاز</string>
+    <string name="pwr_adb_guide">دليل أوامر ADB الجاهزة (بدون روت)</string>
+    <string name="pwr_done">تم التنفيذ بنجاح</string>
+    <string name="pwr_need_root">التلفاز غير مروّت — استخدم أمر ADB الآمن أدناه:</string>
 </resources>

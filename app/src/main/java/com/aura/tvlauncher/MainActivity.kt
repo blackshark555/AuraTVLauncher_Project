@@ -1,6 +1,7 @@
 package com.aura.tvlauncher
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -35,6 +36,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -48,6 +50,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootLayout: View
     private lateinit var bgVideoView: TextureView
     private lateinit var bgImageView: ImageView
+    private lateinit var scrimTop: View
+    private lateinit var scrimBottom: View
     private lateinit var reelsContainer: LinearLayout
     private lateinit var focusedAppTitle: TextView
     private lateinit var clockTimeText: TextClock
@@ -113,6 +117,8 @@ class MainActivity : AppCompatActivity() {
         rootLayout = findViewById(R.id.rootLayout)
         bgVideoView = findViewById(R.id.bgVideoView)
         bgImageView = findViewById(R.id.bgImageView)
+        scrimTop = findViewById(R.id.scrimTop)
+        scrimBottom = findViewById(R.id.scrimBottom)
         reelsContainer = findViewById(R.id.reelsContainer)
         focusedAppTitle = findViewById(R.id.focusedAppTitle)
         clockTimeText = findViewById(R.id.clockTimeText)
@@ -230,7 +236,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ─── الخلفية (فيديو متحرك / صورة / ثيم جاهز) وتكييف الألوان معها ───
+    // ─── الخلفية (فيديو متحرك / صورة / ثيم جاهز) وتكييف الألوان والظل ───
     private fun applySavedBackgroundAndTheme() {
         val videoUri = prefs.getString("bg_video_uri", "") ?: ""
         val imageUri = prefs.getString("bg_image_uri", "") ?: ""
@@ -266,7 +272,7 @@ class MainActivity : AppCompatActivity() {
         val idx = prefs.getInt("theme_idx", 0).coerceIn(0, themes.lastIndex)
         val th = themes[idx]
         rootLayout.setBackgroundResource(th.drawable)
-        applyColors(Color.parseColor(th.accentHex), Color.parseColor(th.textHex))
+        applyColors(Color.parseColor(th.accentHex), Color.parseColor(th.textHex), isLightBg = false)
     }
 
     private fun startBackgroundVideo(uri: Uri) {
@@ -311,7 +317,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyAdaptiveColorsFromBitmap(bmp: Bitmap) {
-        // استخراج اللون الغالب وتكييف لون الكتابة والتوهج ليبقيا واضحين فوق الخلفية
         val small = Bitmap.createScaledBitmap(bmp, 16, 9, true)
         var rSum = 0L; var gSum = 0L; var bSum = 0L; var n = 0
         for (y in 0 until small.height) {
@@ -326,25 +331,44 @@ class MainActivity : AppCompatActivity() {
         val g = (gSum / n).toInt()
         val b = (bSum / n).toInt()
         val lum = (0.299 * r + 0.587 * g + 0.114 * b)
+        val isLight = lum > 165
         val hsv = FloatArray(3)
         Color.RGBToHSV(r, g, b, hsv)
-        hsv[1] = hsv[1].coerceAtLeast(0.55f)
-        hsv[2] = if (lum > 155) 0.45f else 0.96f
+        hsv[1] = hsv[1].coerceAtLeast(0.60f)
+        hsv[2] = if (isLight) 0.42f else 0.96f
         val accent = Color.HSVToColor(hsv)
-        val textCol = if (lum > 175) Color.parseColor("#0F172A") else Color.WHITE
-        applyColors(accent, textCol)
+        val textCol = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
+        applyColors(accent, textCol, isLightBg = isLight)
     }
 
-    private fun applyColors(accent: Int, textColor: Int) {
+    private fun applyColors(accent: Int, textColor: Int, isLightBg: Boolean) {
         activeAccentColor = accent
         activeTextColor = textColor
+
+        // تبديل الظل والتدرج تلقائياً: هالة بيضاء ناعمة للخلفية الفاتحة / ظل داكن للخلفية الداكنة
+        val shadowColor = if (isLightBg) Color.argb(235, 255, 255, 255) else Color.argb(215, 0, 0, 0)
+        val shadowRadius = if (isLightBg) 8f else 6f
+        scrimTop.setBackgroundResource(if (isLightBg) R.drawable.scrim_top_light else R.drawable.scrim_top)
+        scrimBottom.setBackgroundResource(if (isLightBg) R.drawable.scrim_bottom_light else R.drawable.scrim_bottom)
+
         clockTimeText.setTextColor(textColor)
+        clockTimeText.setShadowLayer(shadowRadius, 0f, 1.5f, shadowColor)
+
         clockDateText.setTextColor(textColor)
+        clockDateText.setShadowLayer(shadowRadius, 0f, 1f, shadowColor)
+
         nextPrayerText.setTextColor(accent)
+        nextPrayerText.setShadowLayer(shadowRadius, 0f, 1f, shadowColor)
+
         focusedAppTitle.setTextColor(textColor)
-        hintText.setTextColor(Color.argb(165, Color.red(textColor), Color.green(textColor), Color.blue(textColor)))
+        focusedAppTitle.setShadowLayer(shadowRadius, 0f, 1.5f, shadowColor)
+
+        hintText.setTextColor(Color.argb(180, Color.red(textColor), Color.green(textColor), Color.blue(textColor)))
+        hintText.setShadowLayer(4f, 0f, 1f, shadowColor)
+
         for (btn in topButtons) {
             btn.setTextColor(if (btn.hasFocus()) accent else textColor)
+            btn.setShadowLayer(shadowRadius, 0f, 1f, shadowColor)
         }
         for (rv in reelViews) {
             rv.updateAccent(accent)
@@ -400,7 +424,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ─── إعدادات Aura TV المستقلة بالكامل عن النظام ───
+    // ─── إعدادات Aura TV المستقلة + أدوات متقدمة (Root / ADB / الذاكرة) ───
     private fun showAuraSettingsMenu() {
         val items = arrayOf(
             getString(R.string.set_manage_apps),
@@ -408,6 +432,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.set_wallpaper),
             getString(R.string.set_prayer),
             getString(R.string.set_reel_count),
+            getString(R.string.set_power_tools),
             getString(R.string.set_system_settings)
         )
         AlertDialog.Builder(this)
@@ -419,7 +444,147 @@ class MainActivity : AppCompatActivity() {
                     2 -> showWallpaperAndThemeMenu()
                     3 -> showPrayerDialog()
                     4 -> showReelCountPicker()
-                    5 -> openSystemSettings()
+                    5 -> showPowerToolsMenu()
+                    6 -> openSystemSettings()
+                }
+            }
+            .show()
+    }
+
+    // ─── فحص الروت وتنفيذ الأوامر الآمنة ───
+    private fun isDeviceRooted(): Boolean {
+        val paths = listOf(
+            "/system/bin/su", "/system/xbin/su", "/sbin/su",
+            "/system/su", "/system/app/Superuser.apk", "/data/local/su"
+        )
+        if (paths.any { File(it).exists() }) return true
+        return try {
+            val p = Runtime.getRuntime().exec(arrayOf("which", "su"))
+            val out = p.inputStream.bufferedReader().readText().trim()
+            p.waitFor()
+            out.isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun runSuCommand(cmd: String, onDone: (Boolean, String) -> Unit) {
+        thread {
+            try {
+                val proc = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+                val out = proc.inputStream.bufferedReader().readText().trim()
+                val code = proc.waitFor()
+                uiHandler.post { onDone(code == 0, out) }
+            } catch (e: Exception) {
+                uiHandler.post { onDone(false, e.message ?: "error") }
+            }
+        }
+    }
+
+    private fun showAdbCommandDialog(cmd: String) {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.pwr_adb_guide))
+            .setMessage("${getString(R.string.pwr_need_root)}\n\nadb shell $cmd")
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun showPowerToolsMenu() {
+        val rooted = isDeviceRooted()
+        val statusLine = if (rooted) getString(R.string.pwr_root_yes) else getString(R.string.pwr_root_no)
+        val items = arrayOf(
+            getString(R.string.pwr_ram),
+            getString(R.string.pwr_default_home),
+            getString(R.string.pwr_freeze_app),
+            getString(R.string.pwr_enable_app),
+            getString(R.string.pwr_reboot),
+            getString(R.string.pwr_adb_guide)
+        )
+        AlertDialog.Builder(this)
+            .setTitle("${getString(R.string.power_title)}\n$statusLine")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> cleanRamAndShowInfo()
+                    1 -> {
+                        val cmd = "cmd package set-home-activity $packageName/.MainActivity"
+                        if (rooted) {
+                            runSuCommand(cmd) { ok, _ ->
+                                Toast.makeText(this, if (ok) getString(R.string.pwr_done) else cmd, Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } catch (_: Exception) {
+                                showAdbCommandDialog(cmd)
+                            }
+                        }
+                    }
+                    2 -> pickAppToFreeze(rooted, enable = false)
+                    3 -> pickAppToFreeze(rooted, enable = true)
+                    4 -> {
+                        if (rooted) {
+                            runSuCommand("reboot") { _, _ -> }
+                        } else {
+                            showAdbCommandDialog("reboot")
+                        }
+                    }
+                    5 -> {
+                        val guide = buildString {
+                            append("1) Default Home:\n")
+                            append("adb shell cmd package set-home-activity $packageName/.MainActivity\n\n")
+                            append("2) Freeze App:\n")
+                            append("adb shell pm disable-user --user 0 <package>\n\n")
+                            append("3) Restore App:\n")
+                            append("adb shell pm enable <package>\n\n")
+                            append("4) Faster TV UI (0.5x):\n")
+                            append("adb shell settings put global window_animation_scale 0.5\n")
+                            append("adb shell settings put global transition_animation_scale 0.5\n")
+                            append("adb shell settings put global animator_duration_scale 0.5")
+                        }
+                        AlertDialog.Builder(this)
+                            .setTitle(getString(R.string.pwr_adb_guide))
+                            .setMessage(guide)
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun cleanRamAndShowInfo() {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val before = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(before)
+        for (app in currentApps) {
+            try { am.killBackgroundProcesses(app.packageName) } catch (_: Exception) {}
+        }
+        val after = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(after)
+        val availMb = after.availMem / (1024 * 1024)
+        val totalMb = after.totalMem / (1024 * 1024)
+        val freedMb = ((after.availMem - before.availMem).coerceAtLeast(0L)) / (1024 * 1024)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.pwr_ram))
+            .setMessage("RAM: $availMb MB / $totalMb MB\nFreed: +$freedMb MB")
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun pickAppToFreeze(rooted: Boolean, enable: Boolean) {
+        if (currentApps.isEmpty()) return
+        val names = currentApps.map { it.label }.toTypedArray()
+        val title = if (enable) getString(R.string.pwr_enable_app) else getString(R.string.pwr_freeze_app)
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(names) { _, which ->
+                val pkg = currentApps[which].packageName
+                val cmd = if (enable) "pm enable $pkg" else "pm disable-user --user 0 $pkg"
+                if (rooted) {
+                    runSuCommand(cmd) { ok, out ->
+                        Toast.makeText(this, if (ok) getString(R.string.pwr_done) else out, Toast.LENGTH_SHORT).show()
+                        loadApps()
+                    }
+                } else {
+                    showAdbCommandDialog(cmd)
                 }
             }
             .show()

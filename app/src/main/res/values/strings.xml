@@ -52,4 +52,16 @@
     <string name="asr">Asr</string>
     <string name="maghrib">Maghrib</string>
     <string name="isha">Isha</string>
+    <string name="set_power_tools">Power Tools (Root / ADB / RAM)</string>
+    <string name="power_title">Power &amp; Root Tools</string>
+    <string name="pwr_root_yes">Root status: ACTIVE (su available)</string>
+    <string name="pwr_root_no">Root status: NOT rooted (Safe ADB mode)</string>
+    <string name="pwr_ram">RAM Status &amp; Clear Background Apps</string>
+    <string name="pwr_default_home">Set Aura TV as Default Home</string>
+    <string name="pwr_freeze_app">Freeze / Disable App (Root / ADB)</string>
+    <string name="pwr_enable_app">Re-enable Frozen App</string>
+    <string name="pwr_reboot">Reboot TV</string>
+    <string name="pwr_adb_guide">Ready ADB Commands (No Root Needed)</string>
+    <string name="pwr_done">Done successfully</string>
+    <string name="pwr_need_root">TV is not rooted — run this safe ADB command:</string>
 </resources>
