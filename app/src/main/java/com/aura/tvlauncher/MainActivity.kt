@@ -518,7 +518,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAboutDialog() {
         val repoUrl = "https://github.com/blackshark555/AuraTVLauncher_Project"
-        val subtitle = "Aura TV Launcher v2.4.0\n${getString(R.string.about_dev)}\n$repoUrl""
+        val subtitle = "Aura TV Launcher v2.4.0\n${getString(R.string.about_dev)}\n$repoUrl"
         val options = arrayOf(
             getString(R.string.about_github),
             getString(R.string.dialog_ok)
