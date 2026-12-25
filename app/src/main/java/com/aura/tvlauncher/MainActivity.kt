@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -130,6 +131,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        val sp = newBase.getSharedPreferences("aura_tv_v2", Context.MODE_PRIVATE)
+        val lang = sp.getString("app_lang", "") ?: ""
+        if (lang.isNotEmpty()) {
+            val locale = Locale(lang)
+            Locale.setDefault(locale)
+            val cfg = Configuration(newBase.resources.configuration)
+            cfg.setLocale(locale)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+                cfg.setLayoutDirection(locale)
+            }
+            super.attachBaseContext(newBase.createConfigurationContext(cfg))
+        } else {
+            super.attachBaseContext(newBase)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -155,14 +173,12 @@ class MainActivity : AppCompatActivity() {
         adhanBanner = findViewById(R.id.adhanBanner)
 
         val btnSettings = findViewById<Button>(R.id.btnSettings)
-        val btnWallpaper = findViewById<Button>(R.id.btnWallpaper)
         val btnPrayer = findViewById<Button>(R.id.btnPrayer)
         val btnSources = findViewById<Button>(R.id.btnSources)
-        // الترتيب المطلوب: الإعدادات · الخلفيات · الأذان · المصادر
-        topButtons = listOf(btnSettings, btnWallpaper, btnPrayer, btnSources)
+        // الترتيب المطلوب: الإعدادات · الأذان · المصادر
+        topButtons = listOf(btnSettings, btnPrayer, btnSources)
 
         btnSettings.setOnClickListener { showAuraSettingsMenu() }
-        btnWallpaper.setOnClickListener { showWallpaperAndThemeMenu() }
         btnPrayer.setOnClickListener { showPrayerDialog() }
         btnSources.setOnClickListener { showSourcesDialog() }
         adhanBanner.setOnClickListener { stopAdhan() }
@@ -501,6 +517,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.set_install_apk),
             getString(R.string.set_prayer),
             getString(R.string.set_wallpaper),
+            getString(R.string.set_language),
             getString(R.string.set_power_tools),
             getString(R.string.set_about)
         )
@@ -510,9 +527,24 @@ class MainActivity : AppCompatActivity() {
                 1 -> pickDocument("application/vnd.android.package-archive", REQ_INSTALL_APK)
                 2 -> showPrayerDialog()
                 3 -> showWallpaperAndThemeMenu()
-                4 -> showAdvancedToolsMenu()
-                5 -> showAboutDialog()
+                4 -> showLanguagePicker()
+                5 -> showAdvancedToolsMenu()
+                6 -> showAboutDialog()
             }
+        }
+    }
+
+    private fun showLanguagePicker() {
+        val labels = arrayOf(
+            getString(R.string.lang_system),
+            getString(R.string.lang_ar),
+            getString(R.string.lang_fr),
+            getString(R.string.lang_en)
+        )
+        val codes = arrayOf("", "ar", "fr", "en")
+        showGlassListDialog(getString(R.string.lang_title), labels) { which ->
+            prefs.edit().putString("app_lang", codes[which]).apply()
+            recreate()
         }
     }
 

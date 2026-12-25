@@ -136,33 +136,12 @@
             android:layout_height="1dp"
             android:layout_weight="1" />
 
-        <!-- الترتيب المطلوب: الإعدادات · الخلفيات · الأذان · المصادر -->
+        <!-- الترتيب المطلوب: الإعدادات · الأذان · المصادر -->
         <Button
             android:id="@+id/btnSettings"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:text="@string/btn_settings"
-            android:textColor="#F1F5F9"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textAllCaps="false"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:background="@drawable/frameless_btn_bg"
-            android:stateListAnimator="@null"
-            android:elevation="0dp"
-            android:shadowColor="#CC000000"
-            android:shadowDx="0"
-            android:shadowDy="2"
-            android:shadowRadius="5"
-            android:focusable="true"
-            android:layout_marginEnd="14dp" />
-
-        <Button
-            android:id="@+id/btnWallpaper"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:text="@string/btn_wallpaper"
             android:textColor="#F1F5F9"
             android:textSize="14sp"
             android:textStyle="bold"

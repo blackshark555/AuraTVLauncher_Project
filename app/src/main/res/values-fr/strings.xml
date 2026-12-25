@@ -75,4 +75,10 @@
     <string name="asr">Asr</string>
     <string name="maghrib">Maghrib</string>
     <string name="isha">Isha</string>
+    <string name="set_language">Langue</string>
+    <string name="lang_title">Choisir la langue</string>
+    <string name="lang_system">Automatique (TV)</string>
+    <string name="lang_ar">العربية</string>
+    <string name="lang_fr">Français</string>
+    <string name="lang_en">English</string>
 </resources>
