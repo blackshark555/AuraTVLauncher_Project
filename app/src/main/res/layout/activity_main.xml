@@ -5,7 +5,37 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_ocean">
 
-    <!-- الشريط العلوي قرب الزوايا (يترك كامل وسط الشاشة فارغاً للخلفيات) -->
+    <!-- طبقة الخلفية المتحركة (فيديو MP4 متكرر بصمت) -->
+    <TextureView
+        android:id="@+id/bgVideoView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- طبقة خلفية الصورة المخصصة -->
+    <ImageView
+        android:id="@+id/bgImageView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <!-- تدرج خفيف جداً في الأعلى والأسفل فقط لضمان وضوح النص فوق أي خلفية -->
+    <View
+        android:id="@+id/scrimTop"
+        android:layout_width="match_parent"
+        android:layout_height="120dp"
+        android:layout_gravity="top"
+        android:background="@drawable/scrim_top" />
+
+    <View
+        android:id="@+id/scrimBottom"
+        android:layout_width="match_parent"
+        android:layout_height="220dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/scrim_bottom" />
+
+    <!-- الشريط العلوي بدون أي إطارات أو خلفيات — نصوص حرة تتكيف مع الخلفية -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -16,34 +46,34 @@
         android:paddingEnd="48dp"
         android:paddingTop="24dp">
 
-        <!-- زاوية التوقيت (24 ساعة) + مواقيت الصلاة -->
+        <!-- الساعة (24 ساعة) + التاريخ + الصلاة القادمة بدون إطار -->
         <LinearLayout
-            android:id="@+id/clockPill"
+            android:id="@+id/clockGroup"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/glass_pill"
-            android:paddingStart="18dp"
-            android:paddingEnd="18dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp">
+            android:gravity="center_vertical">
 
             <TextClock
+                android:id="@+id/clockTimeText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:format12Hour="HH:mm"
                 android:format24Hour="HH:mm"
                 android:textColor="#FFFFFF"
-                android:textSize="26sp"
-                android:textStyle="bold" />
+                android:textSize="32sp"
+                android:textStyle="bold"
+                android:shadowColor="#B3000000"
+                android:shadowDx="0"
+                android:shadowDy="2"
+                android:shadowRadius="6" />
 
             <View
                 android:layout_width="1dp"
-                android:layout_height="22dp"
-                android:background="#55FFFFFF"
-                android:layout_marginStart="12dp"
-                android:layout_marginEnd="12dp" />
+                android:layout_height="26dp"
+                android:background="#66FFFFFF"
+                android:layout_marginStart="14dp"
+                android:layout_marginEnd="14dp" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -51,12 +81,17 @@
                 android:orientation="vertical">
 
                 <TextClock
+                    android:id="@+id/clockDateText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:format12Hour="EEE, d MMM"
                     android:format24Hour="EEE, d MMM"
-                    android:textColor="#E2E8F0"
-                    android:textSize="11sp" />
+                    android:textColor="#F1F5F9"
+                    android:textSize="12sp"
+                    android:shadowColor="#B3000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="4" />
 
                 <TextView
                     android:id="@+id/nextPrayerText"
@@ -64,8 +99,12 @@
                     android:layout_height="wrap_content"
                     android:text="—"
                     android:textColor="#7DD3FC"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:shadowColor="#B3000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="4" />
             </LinearLayout>
         </LinearLayout>
 
@@ -74,161 +113,152 @@
             android:layout_height="1dp"
             android:layout_weight="1" />
 
-        <!-- أزرار المصادر (HDMI / USB) + الصلاة + الثيم + الإعدادات -->
+        <!-- أزرار علوية بدون أي إطار أو خلفية -->
         <Button
             android:id="@+id/btnSources"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:text="@string/btn_sources"
-            android:textColor="@color/pill_text_color"
-            android:textSize="12sp"
+            android:textColor="#F1F5F9"
+            android:textSize="14sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:background="@drawable/pill_btn_selector"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:background="@drawable/frameless_btn_bg"
+            android:stateListAnimator="@null"
+            android:elevation="0dp"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="5"
             android:focusable="true"
-            android:layout_marginEnd="8dp" />
+            android:layout_marginEnd="14dp" />
 
         <Button
             android:id="@+id/btnPrayer"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:text="@string/btn_prayer"
-            android:textColor="@color/pill_text_color"
-            android:textSize="12sp"
+            android:textColor="#F1F5F9"
+            android:textSize="14sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:background="@drawable/pill_btn_selector"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:background="@drawable/frameless_btn_bg"
+            android:stateListAnimator="@null"
+            android:elevation="0dp"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="5"
             android:focusable="true"
-            android:layout_marginEnd="8dp" />
+            android:layout_marginEnd="14dp" />
 
         <Button
             android:id="@+id/btnWallpaper"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:text="@string/btn_wallpaper"
-            android:textColor="@color/pill_text_color"
-            android:textSize="12sp"
+            android:textColor="#F1F5F9"
+            android:textSize="14sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:background="@drawable/pill_btn_selector"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:background="@drawable/frameless_btn_bg"
+            android:stateListAnimator="@null"
+            android:elevation="0dp"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="5"
             android:focusable="true"
-            android:layout_marginEnd="8dp" />
+            android:layout_marginEnd="14dp" />
 
         <Button
             android:id="@+id/btnSettings"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:text="@string/btn_settings"
-            android:textColor="@color/pill_text_color"
-            android:textSize="12sp"
+            android:textColor="#F1F5F9"
+            android:textSize="14sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:background="@drawable/pill_btn_selector"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:background="@drawable/frameless_btn_bg"
+            android:stateListAnimator="@null"
+            android:elevation="0dp"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="5"
             android:focusable="true" />
     </LinearLayout>
 
-    <!-- شريط الأذان المنبثق عند دخول وقت الصلاة -->
+    <!-- شريط الأذان المنبثق -->
     <TextView
         android:id="@+id/adhanBanner"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:background="@drawable/vault_housing_bg"
-        android:paddingStart="28dp"
-        android:paddingEnd="28dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="14dp"
         android:textColor="#FFFFFF"
-        android:textSize="22sp"
+        android:textSize="26sp"
         android:textStyle="bold"
+        android:shadowColor="#E6000000"
+        android:shadowDx="0"
+        android:shadowDy="3"
+        android:shadowRadius="10"
         android:visibility="gone" />
 
-    <!-- أسطوانة قفل الخزنة في الأسفل: كل خانة تلف وحدها عمودياً بالأيقونات الدائرية -->
+    <!-- منطقة البكرات المستقلة بدون أي إطار خارجي -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:orientation="vertical"
         android:gravity="center_horizontal"
-        android:paddingStart="44dp"
-        android:paddingEnd="44dp"
-        android:paddingBottom="22dp">
+        android:paddingStart="48dp"
+        android:paddingEnd="48dp"
+        android:paddingBottom="14dp">
 
+        <!-- اسم التطبيق المحدد بدون إطار -->
         <TextView
             android:id="@+id/focusedAppTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text=""
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="18sp"
             android:textStyle="bold"
-            android:background="@drawable/glass_pill"
-            android:paddingStart="18dp"
-            android:paddingEnd="18dp"
-            android:paddingTop="5dp"
-            android:paddingBottom="5dp"
-            android:layout_marginBottom="10dp" />
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="6"
+            android:layout_marginBottom="4dp" />
 
+        <!-- البكرات العائمة (بدون صندوق كبير ولا فواصل مربعة) -->
         <LinearLayout
-            android:id="@+id/vaultHousing"
+            android:id="@+id/reelsContainer"
             android:layout_width="match_parent"
-            android:layout_height="182dp"
+            android:layout_height="186dp"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/vault_housing_bg"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp">
+            android:layoutDirection="ltr" />
 
-            <!-- غطاء طرفي أيسر مثل قفل الخزنة -->
-            <FrameLayout
-                android:layout_width="24dp"
-                android:layout_height="match_parent">
-                <View
-                    android:layout_width="12dp"
-                    android:layout_height="12dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/vault_end_cap" />
-            </FrameLayout>
-
-            <View
-                android:layout_width="4dp"
-                android:layout_height="match_parent"
-                android:background="@drawable/vault_ring_divider" />
-
-            <!-- الخانات (البكرات) المستقلة تُبنى ديناميكياً حسب عرض شاشة التلفاز -->
-            <LinearLayout
-                android:id="@+id/reelsContainer"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:orientation="horizontal"
-                android:layoutDirection="ltr" />
-
-            <View
-                android:layout_width="4dp"
-                android:layout_height="match_parent"
-                android:background="@drawable/vault_ring_divider" />
-
-            <!-- غطاء طرفي أيمن مثل قفل الخزنة -->
-            <FrameLayout
-                android:layout_width="24dp"
-                android:layout_height="match_parent">
-                <View
-                    android:layout_width="12dp"
-                    android:layout_height="12dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/vault_end_cap" />
-            </FrameLayout>
-        </LinearLayout>
+        <!-- تلميح هادئ جداً للتنقل -->
+        <TextView
+            android:id="@+id/hintText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/hint_controls"
+            android:textColor="#99FFFFFF"
+            android:textSize="10sp"
+            android:shadowColor="#AA000000"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="3"
+            android:layout_marginTop="2dp" />
     </LinearLayout>
 </FrameLayout>

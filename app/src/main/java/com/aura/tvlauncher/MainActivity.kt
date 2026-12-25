@@ -5,7 +5,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.SurfaceTexture
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.tv.TvContract
 import android.media.tv.TvInputManager
@@ -15,11 +19,16 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -37,33 +46,52 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootLayout: View
+    private lateinit var bgVideoView: TextureView
+    private lateinit var bgImageView: ImageView
     private lateinit var reelsContainer: LinearLayout
     private lateinit var focusedAppTitle: TextView
+    private lateinit var clockTimeText: TextClock
+    private lateinit var clockDateText: TextClock
     private lateinit var nextPrayerText: TextView
+    private lateinit var hintText: TextView
     private lateinit var adhanBanner: TextView
+    private lateinit var topButtons: List<Button>
 
     private val reelViews = mutableListOf<VaultReelView>()
+    private var currentApps: List<AppItem> = emptyList()
+    private var lastFocusedReelIndex = 0
+
     private val prefs by lazy { getSharedPreferences("aura_tv_v2", Context.MODE_PRIVATE) }
     private val uiHandler = Handler(Looper.getMainLooper())
-    private var mediaPlayer: MediaPlayer? = null
+    private var adhanPlayer: MediaPlayer? = null
+    private var bgVideoPlayer: MediaPlayer? = null
+    private var bgSurface: Surface? = null
     private var lastAdhanTriggeredKey = ""
 
-    private data class GlassTheme(val drawable: Int, val accentHex: String, val fillHex: String)
+    private var activeAccentColor: Int = Color.parseColor("#38BDF8")
+    private var activeTextColor: Int = Color.WHITE
+
+    private data class GlassTheme(val drawable: Int, val accentHex: String, val textHex: String)
 
     private val themes = listOf(
-        GlassTheme(R.drawable.bg_ocean,    "#38BDF8", "#0B2E52"),
-        GlassTheme(R.drawable.bg_obsidian, "#22D3EE", "#0B3040"),
-        GlassTheme(R.drawable.bg_emerald,  "#10B981", "#094A38"),
-        GlassTheme(R.drawable.bg_crimson,  "#FB7185", "#541428"),
-        GlassTheme(R.drawable.bg_gold,     "#FBBF24", "#4F380E")
+        GlassTheme(R.drawable.bg_ocean,    "#38BDF8", "#FFFFFF"),
+        GlassTheme(R.drawable.bg_obsidian, "#22D3EE", "#F8FAFC"),
+        GlassTheme(R.drawable.bg_emerald,  "#34D399", "#F0FDF4"),
+        GlassTheme(R.drawable.bg_crimson,  "#FB7185", "#FFF1F2"),
+        GlassTheme(R.drawable.bg_gold,     "#FBBF24", "#FFFBEB")
     )
 
     private val muezzinUrls = listOf(
-        "https://www.islamcan.com/audio/adhan/azan1.mp3", // مكة
-        "https://www.islamcan.com/audio/adhan/azan2.mp3", // المدينة
-        "https://www.islamcan.com/audio/adhan/azan3.mp3", // القدس
-        ""                                                 // صامت
+        "https://www.islamcan.com/audio/adhan/azan1.mp3",
+        "https://www.islamcan.com/audio/adhan/azan2.mp3",
+        "https://www.islamcan.com/audio/adhan/azan3.mp3",
+        ""
     )
+
+    private val REQ_ADHAN_MP3 = 707
+    private val REQ_BG_IMAGE = 708
+    private val REQ_BG_VIDEO = 709
+    private val REQ_INSTALL_APK = 710
 
     private val pkgReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -83,18 +111,31 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         rootLayout = findViewById(R.id.rootLayout)
+        bgVideoView = findViewById(R.id.bgVideoView)
+        bgImageView = findViewById(R.id.bgImageView)
         reelsContainer = findViewById(R.id.reelsContainer)
         focusedAppTitle = findViewById(R.id.focusedAppTitle)
+        clockTimeText = findViewById(R.id.clockTimeText)
+        clockDateText = findViewById(R.id.clockDateText)
         nextPrayerText = findViewById(R.id.nextPrayerText)
+        hintText = findViewById(R.id.hintText)
         adhanBanner = findViewById(R.id.adhanBanner)
 
-        findViewById<Button>(R.id.btnSources).setOnClickListener { showSourcesDialog() }
-        findViewById<Button>(R.id.btnPrayer).setOnClickListener { showPrayerDialog() }
-        findViewById<Button>(R.id.btnWallpaper).setOnClickListener { showThemePicker() }
-        findViewById<Button>(R.id.btnSettings).setOnClickListener { openSafeSettings() }
+        val btnSources = findViewById<Button>(R.id.btnSources)
+        val btnPrayer = findViewById<Button>(R.id.btnPrayer)
+        val btnWallpaper = findViewById<Button>(R.id.btnWallpaper)
+        val btnSettings = findViewById<Button>(R.id.btnSettings)
+        topButtons = listOf(btnSources, btnPrayer, btnWallpaper, btnSettings)
+
+        btnSources.setOnClickListener { showSourcesDialog() }
+        btnPrayer.setOnClickListener { showPrayerDialog() }
+        btnWallpaper.setOnClickListener { showWallpaperAndThemeMenu() }
+        btnSettings.setOnClickListener { showAuraSettingsMenu() }
         adhanBanner.setOnClickListener { stopAdhan() }
 
-        applySavedTheme()
+        wireTopButtons()
+        setupVideoTextureListener()
+        applySavedBackgroundAndTheme()
         loadApps()
         fetchPrayerTimesAsync()
         uiHandler.post(prayerTick)
@@ -108,59 +149,312 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.registerReceiver(this, pkgReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
     }
 
+    private fun wireTopButtons() {
+        for (btn in topButtons) {
+            btn.setOnFocusChangeListener { v, hasFocus ->
+                val b = v as Button
+                b.setTextColor(if (hasFocus) activeAccentColor else activeTextColor)
+                b.animate().scaleX(if (hasFocus) 1.12f else 1f).scaleY(if (hasFocus) 1.12f else 1f).setDuration(130).start()
+            }
+            btn.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN &&
+                    (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_BACK)
+                ) {
+                    focusReels()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    private fun focusTopBar() {
+        topButtons.firstOrNull()?.requestFocus()
+    }
+
+    private fun focusReels() {
+        if (reelViews.isEmpty()) return
+        val idx = lastFocusedReelIndex.coerceIn(0, reelViews.lastIndex)
+        reelViews[idx].requestFocus()
+        reelViews[idx].currentApp()?.let { focusedAppTitle.text = it.label }
+    }
+
+    private fun setupVideoTextureListener() {
+        bgVideoView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                bgSurface = Surface(surface)
+                val vUri = prefs.getString("bg_video_uri", "") ?: ""
+                if (vUri.isNotEmpty()) startBackgroundVideo(Uri.parse(vUri))
+            }
+            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                stopBackgroundVideo()
+                bgSurface?.release()
+                bgSurface = null
+                return true
+            }
+            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        try { bgVideoPlayer?.start() } catch (_: Exception) {}
+    }
+
+    override fun onPause() {
+        super.onPause()
+        try { bgVideoPlayer?.pause() } catch (_: Exception) {}
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         uiHandler.removeCallbacks(prayerTick)
         stopAdhan()
-        try {
-            unregisterReceiver(pkgReceiver)
-        } catch (_: Exception) {
-        }
+        stopBackgroundVideo()
+        try { unregisterReceiver(pkgReceiver) } catch (_: Exception) {}
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (adhanBanner.visibility == View.VISIBLE) {
             stopAdhan()
+            return
+        }
+        val inTopBar = topButtons.any { it.hasFocus() }
+        if (inTopBar) {
+            focusReels()
+        } else {
+            focusTopBar()
         }
     }
 
-    private fun currentTheme(): GlassTheme {
+    // ─── الخلفية (فيديو متحرك / صورة / ثيم جاهز) وتكييف الألوان معها ───
+    private fun applySavedBackgroundAndTheme() {
+        val videoUri = prefs.getString("bg_video_uri", "") ?: ""
+        val imageUri = prefs.getString("bg_image_uri", "") ?: ""
+
+        if (videoUri.isNotEmpty()) {
+            bgImageView.visibility = View.GONE
+            bgVideoView.visibility = View.VISIBLE
+            if (bgSurface != null) startBackgroundVideo(Uri.parse(videoUri))
+            extractAdaptiveColorsFromVideo(Uri.parse(videoUri))
+            return
+        }
+
+        stopBackgroundVideo()
+        bgVideoView.visibility = View.GONE
+
+        if (imageUri.isNotEmpty()) {
+            try {
+                val uri = Uri.parse(imageUri)
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    val bmp = BitmapFactory.decodeStream(stream)
+                    if (bmp != null) {
+                        bgImageView.setImageBitmap(bmp)
+                        bgImageView.visibility = View.VISIBLE
+                        applyAdaptiveColorsFromBitmap(bmp)
+                        return
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        bgImageView.visibility = View.GONE
         val idx = prefs.getInt("theme_idx", 0).coerceIn(0, themes.lastIndex)
-        return themes[idx]
+        val th = themes[idx]
+        rootLayout.setBackgroundResource(th.drawable)
+        applyColors(Color.parseColor(th.accentHex), Color.parseColor(th.textHex))
     }
 
-    private fun applySavedTheme() {
-        val th = currentTheme()
-        rootLayout.setBackgroundResource(th.drawable)
-        val acc = Color.parseColor(th.accentHex)
-        val fill = Color.parseColor(th.fillHex)
-        nextPrayerText.setTextColor(acc)
-        for (rv in reelViews) {
-            rv.updateTheme(acc, fill)
+    private fun startBackgroundVideo(uri: Uri) {
+        val s = bgSurface ?: return
+        stopBackgroundVideo()
+        try {
+            bgVideoPlayer = MediaPlayer().apply {
+                setSurface(s)
+                setDataSource(this@MainActivity, uri)
+                isLooping = true
+                setVolume(0f, 0f)
+                setOnPreparedListener { it.start() }
+                setOnErrorListener { _, _, _ -> true }
+                prepareAsync()
+            }
+        } catch (_: Exception) {
         }
     }
 
-    private fun showThemePicker() {
-        val names = arrayOf(
+    private fun stopBackgroundVideo() {
+        try {
+            bgVideoPlayer?.stop()
+            bgVideoPlayer?.release()
+        } catch (_: Exception) {
+        }
+        bgVideoPlayer = null
+    }
+
+    private fun extractAdaptiveColorsFromVideo(uri: Uri) {
+        thread {
+            try {
+                val mmr = MediaMetadataRetriever()
+                mmr.setDataSource(this, uri)
+                val frame = mmr.getFrameAtTime(1_000_000)
+                mmr.release()
+                if (frame != null) {
+                    uiHandler.post { applyAdaptiveColorsFromBitmap(frame) }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun applyAdaptiveColorsFromBitmap(bmp: Bitmap) {
+        // استخراج اللون الغالب وتكييف لون الكتابة والتوهج ليبقيا واضحين فوق الخلفية
+        val small = Bitmap.createScaledBitmap(bmp, 16, 9, true)
+        var rSum = 0L; var gSum = 0L; var bSum = 0L; var n = 0
+        for (y in 0 until small.height) {
+            for (x in 0 until small.width) {
+                val px = small.getPixel(x, y)
+                rSum += Color.red(px); gSum += Color.green(px); bSum += Color.blue(px)
+                n++
+            }
+        }
+        small.recycle()
+        val r = (rSum / n).toInt()
+        val g = (gSum / n).toInt()
+        val b = (bSum / n).toInt()
+        val lum = (0.299 * r + 0.587 * g + 0.114 * b)
+        val hsv = FloatArray(3)
+        Color.RGBToHSV(r, g, b, hsv)
+        hsv[1] = hsv[1].coerceAtLeast(0.55f)
+        hsv[2] = if (lum > 155) 0.45f else 0.96f
+        val accent = Color.HSVToColor(hsv)
+        val textCol = if (lum > 175) Color.parseColor("#0F172A") else Color.WHITE
+        applyColors(accent, textCol)
+    }
+
+    private fun applyColors(accent: Int, textColor: Int) {
+        activeAccentColor = accent
+        activeTextColor = textColor
+        clockTimeText.setTextColor(textColor)
+        clockDateText.setTextColor(textColor)
+        nextPrayerText.setTextColor(accent)
+        focusedAppTitle.setTextColor(textColor)
+        hintText.setTextColor(Color.argb(165, Color.red(textColor), Color.green(textColor), Color.blue(textColor)))
+        for (btn in topButtons) {
+            btn.setTextColor(if (btn.hasFocus()) accent else textColor)
+        }
+        for (rv in reelViews) {
+            rv.updateAccent(accent)
+        }
+    }
+
+    private fun showWallpaperAndThemeMenu() {
+        val options = arrayOf(
+            getString(R.string.wp_pick_image),
+            getString(R.string.wp_pick_video),
             getString(R.string.theme_ocean),
             getString(R.string.theme_obsidian),
             getString(R.string.theme_emerald),
             getString(R.string.theme_crimson),
-            getString(R.string.theme_gold)
+            getString(R.string.theme_gold),
+            getString(R.string.wp_reset)
         )
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.wallpaper_title))
-            .setItems(names) { _, which ->
-                prefs.edit().putInt("theme_idx", which).apply()
-                applySavedTheme()
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> pickDocument("image/*", REQ_BG_IMAGE)
+                    1 -> pickDocument("video/*", REQ_BG_VIDEO)
+                    in 2..6 -> {
+                        prefs.edit()
+                            .putInt("theme_idx", which - 2)
+                            .putString("bg_image_uri", "")
+                            .putString("bg_video_uri", "")
+                            .apply()
+                        applySavedBackgroundAndTheme()
+                    }
+                    7 -> {
+                        prefs.edit()
+                            .putString("bg_image_uri", "")
+                            .putString("bg_video_uri", "")
+                            .apply()
+                        applySavedBackgroundAndTheme()
+                    }
+                }
             }
             .show()
     }
 
-    // ─── حساب عدد البكرات تلقائياً حسب عرض شاشة التلفاز ───
+    private fun pickDocument(mime: String, requestCode: Int) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+        }
+        try {
+            startActivityForResult(intent, requestCode)
+        } catch (_: Exception) {
+            Toast.makeText(this, getString(R.string.src_none), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ─── إعدادات Aura TV المستقلة بالكامل عن النظام ───
+    private fun showAuraSettingsMenu() {
+        val items = arrayOf(
+            getString(R.string.set_manage_apps),
+            getString(R.string.set_install_apk),
+            getString(R.string.set_wallpaper),
+            getString(R.string.set_prayer),
+            getString(R.string.set_reel_count),
+            getString(R.string.set_system_settings)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.settings_title))
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showManageAppsDialog()
+                    1 -> pickDocument("application/vnd.android.package-archive", REQ_INSTALL_APK)
+                    2 -> showWallpaperAndThemeMenu()
+                    3 -> showPrayerDialog()
+                    4 -> showReelCountPicker()
+                    5 -> openSystemSettings()
+                }
+            }
+            .show()
+    }
+
+    private fun showManageAppsDialog() {
+        if (currentApps.isEmpty()) return
+        val names = currentApps.map { (if (it.isPinned) "★ " else "") + it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.set_manage_apps))
+            .setItems(names) { _, which -> showAppOptions(currentApps[which]) }
+            .show()
+    }
+
+    private fun showReelCountPicker() {
+        val labels = arrayOf(getString(R.string.set_reel_auto), "3", "4", "5", "6", "7")
+        val vals = intArrayOf(0, 3, 4, 5, 6, 7)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.set_reel_count))
+            .setItems(labels) { _, which ->
+                prefs.edit().putInt("reel_count_override", vals[which]).apply()
+                buildVaultReels(currentApps)
+            }
+            .show()
+    }
+
+    private fun openSystemSettings() {
+        try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+    }
+
+    // ─── بناء البكرات المستقلة بدون أي إطارات ───
     private fun computeReelCount(appCount: Int): Int {
         if (appCount <= 0) return 0
+        val override = prefs.getInt("reel_count_override", 0)
+        if (override in 3..7) return minOf(override, appCount)
         val dm = resources.displayMetrics
         val widthDp = dm.widthPixels / dm.density
         val ideal = when {
@@ -182,56 +476,39 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // توزيع التطبيقات بالتساوي على البكرات المستقلة
         val buckets = List(reelCount) { mutableListOf<AppItem>() }
         for ((index, app) in apps.withIndex()) {
             buckets[index % reelCount].add(app)
         }
 
-        val th = currentTheme()
-        val acc = Color.parseColor(th.accentHex)
-        val fill = Color.parseColor(th.fillHex)
-        val dividerW = (4 * resources.displayMetrics.density).toInt().coerceAtLeast(3)
-
         for (r in 0 until reelCount) {
+            val reelIdx = r
             val rv = VaultReelView(this).apply {
                 id = View.generateViewId()
                 items = buckets[r]
-                updateTheme(acc, fill)
-                onAppFocused = { item -> focusedAppTitle.text = item.label }
+                updateAccent(activeAccentColor)
+                onAppFocused = { item ->
+                    lastFocusedReelIndex = reelIdx
+                    focusedAppTitle.text = item.label
+                }
                 onAppLaunch = { item -> launchApp(item) }
                 onAppOptions = { item -> showAppOptions(item) }
+                onJumpToTopBar = { focusTopBar() }
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-            reelsContainer.addView(rv, lp)
+            reelsContainer.addView(rv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
             reelViews.add(rv)
-
-            if (r < reelCount - 1) {
-                val div = View(this).apply {
-                    setBackgroundResource(R.drawable.vault_ring_divider)
-                }
-                reelsContainer.addView(div, LinearLayout.LayoutParams(dividerW, ViewGroup.LayoutParams.MATCH_PARENT))
-            }
         }
 
-        // ربط تنقل الأسهم يمين/يسار بين البكرات وترك فوق/تحت لدوران كل بكرة وحدها
-        val topFocusTarget = R.id.btnSources
         for (r in reelViews.indices) {
             val rv = reelViews[r]
-            val prevId = if (r > 0) reelViews[r - 1].id else reelViews.last().id
-            val nextId = if (r < reelViews.lastIndex) reelViews[r + 1].id else reelViews.first().id
-            rv.nextFocusLeftId = prevId
-            rv.nextFocusRightId = nextId
+            rv.nextFocusLeftId = if (r > 0) reelViews[r - 1].id else reelViews.last().id
+            rv.nextFocusRightId = if (r < reelViews.lastIndex) reelViews[r + 1].id else reelViews.first().id
             rv.nextFocusUpId = rv.id
             rv.nextFocusDownId = rv.id
-            if (r == reelViews.size / 2) {
-                // إبقاء الوصول لأزرار الأعلى سلساً عند التنقل بزر العودة
-                findViewById<Button>(topFocusTarget).nextFocusDownId = rv.id
-            }
         }
 
-        // تركيز البكرة الوسطى افتراضياً لعرض التطبيق الأوسط فوراً
-        val midIdx = reelViews.size / 2
+        val midIdx = (reelViews.size / 2).coerceIn(0, reelViews.lastIndex)
+        lastFocusedReelIndex = midIdx
         reelViews[midIdx].post {
             reelViews[midIdx].requestFocus()
             reelViews[midIdx].currentApp()?.let { focusedAppTitle.text = it.label }
@@ -254,19 +531,23 @@ class MainActivity : AppCompatActivity() {
                     actions.add {
                         try {
                             val uri = TvContract.buildChannelUriForPassthroughInput(id)
-                            val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            startActivity(intent)
+                            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Exception) {
                             Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
 
         labels.add(getString(R.string.src_usb))
-        actions.add { openUsbOrFiles() }
+        actions.add {
+            val cands = listOf(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+                Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+            )
+            for (i in cands) { try { startActivity(i); break } catch (_: Exception) {} }
+        }
 
         labels.add(getString(R.string.src_livetv))
         actions.add {
@@ -291,39 +572,29 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun openUsbOrFiles() {
-        val candidates = listOf(
-            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
-            Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS)
-        )
-        for (i in candidates) {
-            try {
-                startActivity(i)
-                return
-            } catch (_: Exception) {
-            }
-        }
+    // ─── الترتيب والتثبيت والنقل والحذف ───
+    private fun getPinnedSet(): MutableSet<String> =
+        prefs.getStringSet("pinned_apps", emptySet())?.toMutableSet() ?: mutableSetOf()
+
+    private fun getCustomOrder(): MutableList<String> {
+        val raw = prefs.getString("custom_app_order", "") ?: ""
+        return if (raw.isEmpty()) mutableListOf() else raw.split(",").filter { it.isNotEmpty() }.toMutableList()
     }
 
-    private fun openSafeSettings() {
-        val candidates = listOf(
-            Intent(Settings.ACTION_SETTINGS),
-            Intent(Settings.ACTION_WIFI_SETTINGS),
-            Intent(Settings.ACTION_DISPLAY_SETTINGS)
-        )
-        for (intent in candidates) {
-            try {
-                startActivity(intent)
-                return
-            } catch (_: Exception) {
-            }
-        }
+    private fun saveCustomOrder(order: List<String>) {
+        prefs.edit().putString("custom_app_order", order.joinToString(",")).apply()
     }
 
-    // ─── إدارة التطبيقات والتثبيت ───
-    private fun getPinnedSet(): MutableSet<String> {
-        return prefs.getStringSet("pinned_apps", emptySet())?.toMutableSet() ?: mutableSetOf()
+    private fun moveApp(pkg: String, delta: Int) {
+        val order = currentApps.map { it.packageName }.toMutableList()
+        val idx = order.indexOf(pkg)
+        val newIdx = idx + delta
+        if (idx in order.indices && newIdx in order.indices) {
+            order.removeAt(idx)
+            order.add(newIdx, pkg)
+            saveCustomOrder(order)
+            loadApps()
+        }
     }
 
     private fun togglePin(pkg: String) {
@@ -336,6 +607,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadApps() {
         val pm = packageManager
         val pinned = getPinnedSet()
+        val customOrder = getCustomOrder()
         val seen = mutableSetOf<String>()
         val list = mutableListOf<AppItem>()
 
@@ -351,18 +623,20 @@ class MainActivity : AppCompatActivity() {
                     }
                     list.add(AppItem(pkg, label, icon, pinned.contains(pkg), isLeanback))
                 }
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
 
         collect(Intent.CATEGORY_LEANBACK_LAUNCHER, true)
         collect(Intent.CATEGORY_LAUNCHER, false)
 
+        val orderMap = customOrder.withIndex().associate { it.value to it.index }
         val sorted = list.sortedWith(
             compareByDescending<AppItem> { it.isPinned }
+                .thenBy { orderMap[it.packageName] ?: Int.MAX_VALUE }
                 .thenByDescending { it.isLeanback }
                 .thenBy { it.label.lowercase() }
         )
+        currentApps = sorted
         buildVaultReels(sorted)
     }
 
@@ -378,20 +652,32 @@ class MainActivity : AppCompatActivity() {
             try {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(intent)
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
     }
 
     private fun showAppOptions(item: AppItem) {
         val pinLabel = if (item.isPinned) getString(R.string.dialog_unpin) else getString(R.string.dialog_pin)
+        val opts = arrayOf(
+            getString(R.string.dialog_open),
+            pinLabel,
+            getString(R.string.dialog_move_up),
+            getString(R.string.dialog_move_down),
+            getString(R.string.dialog_uninstall),
+            getString(R.string.dialog_info)
+        )
         AlertDialog.Builder(this)
             .setTitle(item.label)
-            .setItems(arrayOf(getString(R.string.dialog_open), pinLabel, getString(R.string.dialog_info))) { _, w ->
+            .setItems(opts) { _, w ->
                 when (w) {
                     0 -> launchApp(item)
                     1 -> togglePin(item.packageName)
-                    2 -> try {
+                    2 -> moveApp(item.packageName, -1)
+                    3 -> moveApp(item.packageName, 1)
+                    4 -> try {
+                        startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${item.packageName}")))
+                    } catch (_: Exception) {}
+                    5 -> try {
                         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                             data = Uri.parse("package:${item.packageName}")
                         })
@@ -431,15 +717,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun prayerList(): List<Pair<String, String>> {
-        return listOf(
-            getString(R.string.fajr) to (prefs.getString("pt_fajr", "") ?: ""),
-            getString(R.string.dhuhr) to (prefs.getString("pt_dhuhr", "") ?: ""),
-            getString(R.string.asr) to (prefs.getString("pt_asr", "") ?: ""),
-            getString(R.string.maghrib) to (prefs.getString("pt_maghrib", "") ?: ""),
-            getString(R.string.isha) to (prefs.getString("pt_isha", "") ?: "")
-        )
-    }
+    private fun prayerList(): List<Pair<String, String>> = listOf(
+        getString(R.string.fajr) to (prefs.getString("pt_fajr", "") ?: ""),
+        getString(R.string.dhuhr) to (prefs.getString("pt_dhuhr", "") ?: ""),
+        getString(R.string.asr) to (prefs.getString("pt_asr", "") ?: ""),
+        getString(R.string.maghrib) to (prefs.getString("pt_maghrib", "") ?: ""),
+        getString(R.string.isha) to (prefs.getString("pt_isha", "") ?: "")
+    )
 
     private fun updateNextPrayerUIAndCheckAdhan() {
         val list = prayerList().filter { it.second.contains(":") }
@@ -474,15 +758,14 @@ class MainActivity : AppCompatActivity() {
         if (enabled && src.isNotEmpty()) {
             stopAdhan(hideBanner = false)
             try {
-                mediaPlayer = MediaPlayer().apply {
+                adhanPlayer = MediaPlayer().apply {
                     setDataSource(this@MainActivity, Uri.parse(src))
                     setOnPreparedListener { it.start() }
                     setOnCompletionListener { stopAdhan() }
                     setOnErrorListener { _, _, _ -> true }
                     prepareAsync()
                 }
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         } else {
             uiHandler.postDelayed({ adhanBanner.visibility = View.GONE }, 20_000L)
         }
@@ -490,11 +773,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopAdhan(hideBanner: Boolean = true) {
         try {
-            mediaPlayer?.stop()
-            mediaPlayer?.release()
-        } catch (_: Exception) {
-        }
-        mediaPlayer = null
+            adhanPlayer?.stop()
+            adhanPlayer?.release()
+        } catch (_: Exception) {}
+        adhanPlayer = null
         if (hideBanner) adhanBanner.visibility = View.GONE
     }
 
@@ -521,13 +803,7 @@ class MainActivity : AppCompatActivity() {
                         prefs.edit().putBoolean("adhan_enabled", !adhanOn).apply()
                         showPrayerDialog()
                     }
-                    3 -> {
-                        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "audio/*"
-                        }
-                        try { startActivityForResult(pick, 707) } catch (_: Exception) {}
-                    }
+                    3 -> pickDocument("audio/*", REQ_ADHAN_MP3)
                 }
             }
             .show()
@@ -597,14 +873,34 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 707 && resultCode == Activity.RESULT_OK) {
-            val uri = data?.data ?: return
-            try {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {
+        if (resultCode != Activity.RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {}
+
+        when (requestCode) {
+            REQ_ADHAN_MP3 -> {
+                prefs.edit().putString("custom_adhan_uri", uri.toString()).putBoolean("adhan_enabled", true).apply()
+                Toast.makeText(this, getString(R.string.prayer_muezzin), Toast.LENGTH_SHORT).show()
             }
-            prefs.edit().putString("custom_adhan_uri", uri.toString()).putBoolean("adhan_enabled", true).apply()
-            Toast.makeText(this, getString(R.string.prayer_muezzin), Toast.LENGTH_SHORT).show()
+            REQ_BG_IMAGE -> {
+                prefs.edit().putString("bg_image_uri", uri.toString()).putString("bg_video_uri", "").apply()
+                applySavedBackgroundAndTheme()
+            }
+            REQ_BG_VIDEO -> {
+                prefs.edit().putString("bg_video_uri", uri.toString()).putString("bg_image_uri", "").apply()
+                applySavedBackgroundAndTheme()
+            }
+            REQ_INSTALL_APK -> {
+                try {
+                    val install = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(install)
+                } catch (_: Exception) {}
+            }
         }
     }
 }
