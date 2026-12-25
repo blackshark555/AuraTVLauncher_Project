@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -24,8 +25,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -34,18 +33,16 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.concurrent.thread
-import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootLayout: View
-    private lateinit var appsCarousel: RecyclerView
+    private lateinit var reelsContainer: LinearLayout
     private lateinit var focusedAppTitle: TextView
     private lateinit var nextPrayerText: TextView
     private lateinit var adhanBanner: TextView
-    private lateinit var adapter: AppAdapter
-    private lateinit var layoutManager: LinearLayoutManager
 
+    private val reelViews = mutableListOf<VaultReelView>()
     private val prefs by lazy { getSharedPreferences("aura_tv_v2", Context.MODE_PRIVATE) }
     private val uiHandler = Handler(Looper.getMainLooper())
     private var mediaPlayer: MediaPlayer? = null
@@ -61,7 +58,6 @@ class MainActivity : AppCompatActivity() {
         GlassTheme(R.drawable.bg_gold,     "#FBBF24", "#4F380E")
     )
 
-    // روابط أذان اختيارية حسب اختيار المؤذن (مع إمكانية اختيار ملف MP3 محلي)
     private val muezzinUrls = listOf(
         "https://www.islamcan.com/audio/adhan/azan1.mp3", // مكة
         "https://www.islamcan.com/audio/adhan/azan2.mp3", // المدينة
@@ -87,7 +83,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         rootLayout = findViewById(R.id.rootLayout)
-        appsCarousel = findViewById(R.id.appsCarousel)
+        reelsContainer = findViewById(R.id.reelsContainer)
         focusedAppTitle = findViewById(R.id.focusedAppTitle)
         nextPrayerText = findViewById(R.id.nextPrayerText)
         adhanBanner = findViewById(R.id.adhanBanner)
@@ -97,27 +93,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnWallpaper).setOnClickListener { showThemePicker() }
         findViewById<Button>(R.id.btnSettings).setOnClickListener { openSafeSettings() }
         adhanBanner.setOnClickListener { stopAdhan() }
-
-        adapter = AppAdapter(
-            realItems = emptyList(),
-            onClick = { launchApp(it) },
-            onLongClick = { showAppOptions(it) },
-            onFocused = { item, pos ->
-                focusedAppTitle.text = item.label
-                appsCarousel.smoothScrollToPosition(pos)
-            }
-        )
-
-        layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-        appsCarousel.layoutManager = layoutManager
-        appsCarousel.adapter = adapter
-
-        // تأثير التفاف الأسطوانة الزجاجية للأمام والخلف
-        appsCarousel.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                applyCylinderDepth()
-            }
-        })
 
         applySavedTheme()
         loadApps()
@@ -131,24 +106,6 @@ class MainActivity : AppCompatActivity() {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(this, pkgReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
-    }
-
-    private fun applyCylinderDepth() {
-        val centerX = appsCarousel.width / 2f
-        if (centerX <= 0f) return
-        for (i in 0 until appsCarousel.childCount) {
-            val child = appsCarousel.getChildAt(i) ?: continue
-            val childCenterX = (child.left + child.right) / 2f
-            val dist = abs(centerX - childCenterX) / centerX
-            val rotY = ((childCenterX - centerX) / centerX) * -22f
-            child.rotationY = rotY.coerceIn(-24f, 24f)
-            if (!child.hasFocus()) {
-                val sc = (1.0f - dist * 0.16f).coerceIn(0.82f, 0.96f)
-                child.scaleX = sc
-                child.scaleY = sc
-                child.alpha = (1.0f - dist * 0.35f).coerceIn(0.55f, 0.92f)
-            }
-        }
     }
 
     override fun onDestroy() {
@@ -168,14 +125,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applySavedTheme() {
+    private fun currentTheme(): GlassTheme {
         val idx = prefs.getInt("theme_idx", 0).coerceIn(0, themes.lastIndex)
-        val th = themes[idx]
+        return themes[idx]
+    }
+
+    private fun applySavedTheme() {
+        val th = currentTheme()
         rootLayout.setBackgroundResource(th.drawable)
         val acc = Color.parseColor(th.accentHex)
         val fill = Color.parseColor(th.fillHex)
         nextPrayerText.setTextColor(acc)
-        adapter.updateThemeColors(acc, fill)
+        for (rv in reelViews) {
+            rv.updateTheme(acc, fill)
+        }
     }
 
     private fun showThemePicker() {
@@ -193,6 +156,86 @@ class MainActivity : AppCompatActivity() {
                 applySavedTheme()
             }
             .show()
+    }
+
+    // ─── حساب عدد البكرات تلقائياً حسب عرض شاشة التلفاز ───
+    private fun computeReelCount(appCount: Int): Int {
+        if (appCount <= 0) return 0
+        val dm = resources.displayMetrics
+        val widthDp = dm.widthPixels / dm.density
+        val ideal = when {
+            widthDp < 620f -> 3
+            widthDp < 780f -> 4
+            widthDp < 1000f -> 5
+            widthDp < 1250f -> 6
+            else -> 7
+        }
+        return minOf(ideal, appCount)
+    }
+
+    private fun buildVaultReels(apps: List<AppItem>) {
+        reelsContainer.removeAllViews()
+        reelViews.clear()
+        val reelCount = computeReelCount(apps.size)
+        if (reelCount == 0) {
+            focusedAppTitle.text = ""
+            return
+        }
+
+        // توزيع التطبيقات بالتساوي على البكرات المستقلة
+        val buckets = List(reelCount) { mutableListOf<AppItem>() }
+        for ((index, app) in apps.withIndex()) {
+            buckets[index % reelCount].add(app)
+        }
+
+        val th = currentTheme()
+        val acc = Color.parseColor(th.accentHex)
+        val fill = Color.parseColor(th.fillHex)
+        val dividerW = (4 * resources.displayMetrics.density).toInt().coerceAtLeast(3)
+
+        for (r in 0 until reelCount) {
+            val rv = VaultReelView(this).apply {
+                id = View.generateViewId()
+                items = buckets[r]
+                updateTheme(acc, fill)
+                onAppFocused = { item -> focusedAppTitle.text = item.label }
+                onAppLaunch = { item -> launchApp(item) }
+                onAppOptions = { item -> showAppOptions(item) }
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            reelsContainer.addView(rv, lp)
+            reelViews.add(rv)
+
+            if (r < reelCount - 1) {
+                val div = View(this).apply {
+                    setBackgroundResource(R.drawable.vault_ring_divider)
+                }
+                reelsContainer.addView(div, LinearLayout.LayoutParams(dividerW, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+        }
+
+        // ربط تنقل الأسهم يمين/يسار بين البكرات وترك فوق/تحت لدوران كل بكرة وحدها
+        val topFocusTarget = R.id.btnSources
+        for (r in reelViews.indices) {
+            val rv = reelViews[r]
+            val prevId = if (r > 0) reelViews[r - 1].id else reelViews.last().id
+            val nextId = if (r < reelViews.lastIndex) reelViews[r + 1].id else reelViews.first().id
+            rv.nextFocusLeftId = prevId
+            rv.nextFocusRightId = nextId
+            rv.nextFocusUpId = rv.id
+            rv.nextFocusDownId = rv.id
+            if (r == reelViews.size / 2) {
+                // إبقاء الوصول لأزرار الأعلى سلساً عند التنقل بزر العودة
+                findViewById<Button>(topFocusTarget).nextFocusDownId = rv.id
+            }
+        }
+
+        // تركيز البكرة الوسطى افتراضياً لعرض التطبيق الأوسط فوراً
+        val midIdx = reelViews.size / 2
+        reelViews[midIdx].post {
+            reelViews[midIdx].requestFocus()
+            reelViews[midIdx].currentApp()?.let { focusedAppTitle.text = it.label }
+        }
     }
 
     // ─── المصادر: HDMI / USB / Live TV ───
@@ -222,11 +265,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // USB / File Manager
         labels.add(getString(R.string.src_usb))
         actions.add { openUsbOrFiles() }
 
-        // Live TV shortcut fallback
         labels.add(getString(R.string.src_livetv))
         actions.add {
             val tvIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
@@ -322,13 +363,7 @@ class MainActivity : AppCompatActivity() {
                 .thenByDescending { it.isLeanback }
                 .thenBy { it.label.lowercase() }
         )
-        adapter.updateData(sorted)
-        if (sorted.isNotEmpty()) {
-            val mid = adapter.middlePosition()
-            appsCarousel.scrollToPosition(mid)
-            focusedAppTitle.text = sorted[0].label
-            appsCarousel.post { applyCylinderDepth() }
-        }
+        buildVaultReels(sorted)
     }
 
     private fun launchApp(item: AppItem) {
@@ -417,7 +452,6 @@ class MainActivity : AppCompatActivity() {
         val next = list.firstOrNull { it.second > now } ?: list.first()
         nextPrayerText.text = "${next.first} ${next.second}"
 
-        // تشغيل الأذان عند مطابقة الوقت بالضبط
         val hit = list.firstOrNull { it.second == now }
         if (hit != null) {
             val key = "$today-${hit.first}"

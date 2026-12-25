@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_ocean">
 
-    <!-- الشريط العلوي قرب الزوايا (يترك وسط الشاشة فارغاً تماماً للخلفية) -->
+    <!-- الشريط العلوي قرب الزوايا (يترك كامل وسط الشاشة فارغاً للخلفيات) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -16,7 +16,7 @@
         android:paddingEnd="48dp"
         android:paddingTop="24dp">
 
-        <!-- زاوية التوقيت + مواقيت الصلاة -->
+        <!-- زاوية التوقيت (24 ساعة) + مواقيت الصلاة -->
         <LinearLayout
             android:id="@+id/clockPill"
             android:layout_width="wrap_content"
@@ -32,7 +32,7 @@
             <TextClock
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:format12Hour="hh:mm"
+                android:format12Hour="HH:mm"
                 android:format24Hour="HH:mm"
                 android:textColor="#FFFFFF"
                 android:textSize="26sp"
@@ -41,7 +41,7 @@
             <View
                 android:layout_width="1dp"
                 android:layout_height="22dp"
-                android:background="#44FFFFFF"
+                android:background="#55FFFFFF"
                 android:layout_marginStart="12dp"
                 android:layout_marginEnd="12dp" />
 
@@ -141,7 +141,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:background="@drawable/glass_dock_bg"
+        android:background="@drawable/vault_housing_bg"
         android:paddingStart="28dp"
         android:paddingEnd="28dp"
         android:paddingTop="14dp"
@@ -151,15 +151,15 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
-    <!-- صف واحد فقط في الأسفل داخل أسطوانة زجاجية دائرية تلف للخلف -->
+    <!-- أسطوانة قفل الخزنة في الأسفل: كل خانة تلف وحدها عمودياً بالأيقونات الدائرية -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:orientation="vertical"
         android:gravity="center_horizontal"
-        android:paddingStart="40dp"
-        android:paddingEnd="40dp"
+        android:paddingStart="44dp"
+        android:paddingEnd="44dp"
         android:paddingBottom="22dp">
 
         <TextView
@@ -170,28 +170,65 @@
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:textStyle="bold"
-            android:shadowColor="#80000000"
-            android:shadowDx="0"
-            android:shadowDy="2"
-            android:shadowRadius="4"
-            android:layout_marginBottom="8dp" />
+            android:background="@drawable/glass_pill"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
+            android:layout_marginBottom="10dp" />
 
-        <FrameLayout
+        <LinearLayout
+            android:id="@+id/vaultHousing"
             android:layout_width="match_parent"
-            android:layout_height="126dp"
-            android:background="@drawable/glass_dock_bg"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
+            android:layout_height="182dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/vault_housing_bg"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp">
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/appsCarousel"
-                android:layout_width="match_parent"
+            <!-- غطاء طرفي أيسر مثل قفل الخزنة -->
+            <FrameLayout
+                android:layout_width="24dp"
+                android:layout_height="match_parent">
+                <View
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/vault_end_cap" />
+            </FrameLayout>
+
+            <View
+                android:layout_width="4dp"
                 android:layout_height="match_parent"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:descendantFocusability="afterDescendants" />
-        </FrameLayout>
+                android:background="@drawable/vault_ring_divider" />
+
+            <!-- الخانات (البكرات) المستقلة تُبنى ديناميكياً حسب عرض شاشة التلفاز -->
+            <LinearLayout
+                android:id="@+id/reelsContainer"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:layoutDirection="ltr" />
+
+            <View
+                android:layout_width="4dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/vault_ring_divider" />
+
+            <!-- غطاء طرفي أيمن مثل قفل الخزنة -->
+            <FrameLayout
+                android:layout_width="24dp"
+                android:layout_height="match_parent">
+                <View
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/vault_end_cap" />
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>
