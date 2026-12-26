@@ -82,4 +82,12 @@
     <string name="lang_fr">Français</string>
     <string name="lang_en">English</string>
     <string name="set_system_settings">Paramètres système TV</string>
+    <string name="pwr_reel_count">Nombre d\'applis par rouleau</string>
+    <string name="reel_auto">Auto selon la TV</string>
+    <string name="pwr_sort_mode">Tri des applis</string>
+    <string name="sort_alpha">Ordre alphabétique</string>
+    <string name="sort_most_used">Plus utilisées</string>
+    <string name="sort_grouped">Regrouper par type</string>
+    <string name="wp_sound_on">Son du fond : ACTIVÉ</string>
+    <string name="wp_sound_off">Son du fond : MUET</string>
 </resources>
