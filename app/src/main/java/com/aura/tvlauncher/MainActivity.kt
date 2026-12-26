@@ -18,6 +18,8 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.tv.TvContract
 import android.media.tv.TvInputManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -69,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var clockDateText: TextClock
     private lateinit var nextPrayerText: TextView
     private lateinit var weatherText: TextView
+    private lateinit var netStatusIcon: ImageView
     private lateinit var hintText: TextView
     private lateinit var adhanBanner: TextView
     private lateinit var topButtons: List<Button>
@@ -130,6 +133,7 @@ class MainActivity : AppCompatActivity() {
     private val tickRunnable = object : Runnable {
         override fun run() {
             updateNextPrayerUIAndCheckAdhan()
+            updateNetworkStatusIcon()
             if (System.currentTimeMillis() - lastWeatherFetchMs > 30 * 60_000L) {
                 fetchWeatherAsync()
             }
@@ -175,6 +179,7 @@ class MainActivity : AppCompatActivity() {
         clockDateText = findViewById(R.id.clockDateText)
         nextPrayerText = findViewById(R.id.nextPrayerText)
         weatherText = findViewById(R.id.weatherText)
+        netStatusIcon = findViewById(R.id.netStatusIcon)
         hintText = findViewById(R.id.hintText)
         adhanBanner = findViewById(R.id.adhanBanner)
 
@@ -194,6 +199,7 @@ class MainActivity : AppCompatActivity() {
         applySavedBackgroundAndTheme()
         loadApps()
         showCachedWeather()
+        updateNetworkStatusIcon()
         updateNextPrayerUIAndCheckAdhan()
         scheduleNextAdhanAlarm()
         uiHandler.postDelayed({
@@ -311,8 +317,80 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        try { bgVideoPlayer?.start() } catch (_: Exception) {}
-        try { bgWebView.onResume() } catch (_: Exception) {}
+        updateNetworkStatusIcon()
+        val htmlThemeFile = prefs.getString("bg_html_theme", "aurora.html") ?: "aurora.html"
+        val videoUri = prefs.getString("bg_video_uri", "") ?: ""
+        val useLocalVid = prefs.getBoolean("use_local_vid", false)
+        val imageUri = prefs.getString("bg_image_uri", "") ?: ""
+        val useLocalBg = prefs.getBoolean("use_local_bg", false)
+
+        if (htmlThemeFile.isNotEmpty()) {
+            try { bgWebView.onResume() } catch (_: Exception) {}
+            if (bgWebView.visibility != View.VISIBLE) applySavedBackgroundAndTheme()
+        } else if (useLocalVid || videoUri.isNotEmpty()) {
+            val playing = try { bgVideoPlayer?.isPlaying == true } catch (_: Exception) { false }
+            if (playing) {
+                try { bgVideoPlayer?.start() } catch (_: Exception) {}
+            } else {
+                applySavedBackgroundAndTheme()
+            }
+        } else if (useLocalBg || imageUri.isNotEmpty()) {
+            if (bgImageView.drawable == null || bgImageView.visibility != View.VISIBLE) {
+                applySavedBackgroundAndTheme()
+            }
+        }
+    }
+
+    private fun updateNetworkStatusIcon() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val net = cm.activeNetwork
+                val caps = cm.getNetworkCapabilities(net)
+                when {
+                    caps == null -> {
+                        netStatusIcon.setImageResource(R.drawable.ic_net_offline)
+                        netStatusIcon.alpha = 0.5f
+                    }
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> {
+                        netStatusIcon.setImageResource(R.drawable.ic_net_ethernet)
+                        netStatusIcon.alpha = 1f
+                    }
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> {
+                        netStatusIcon.setImageResource(R.drawable.ic_net_wifi)
+                        netStatusIcon.alpha = 1f
+                    }
+                    else -> {
+                        netStatusIcon.setImageResource(R.drawable.ic_net_offline)
+                        netStatusIcon.alpha = 0.6f
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val info = cm.activeNetworkInfo
+                when {
+                    info == null || !info.isConnected -> {
+                        netStatusIcon.setImageResource(R.drawable.ic_net_offline)
+                        netStatusIcon.alpha = 0.5f
+                    }
+                    info.type == ConnectivityManager.TYPE_ETHERNET -> {
+                        netStatusIcon.setImageResource(R.drawable.ic_net_ethernet)
+                        netStatusIcon.alpha = 1f
+                    }
+                    info.type == ConnectivityManager.TYPE_WIFI -> {
+                        netStatusIcon.setImageResource(R.drawable.ic_net_wifi)
+                        netStatusIcon.alpha = 1f
+                    }
+                    else -> {
+                        netStatusIcon.setImageResource(R.drawable.ic_net_offline)
+                        netStatusIcon.alpha = 0.6f
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            netStatusIcon.setImageResource(R.drawable.ic_net_offline)
+            netStatusIcon.alpha = 0.5f
+        }
     }
 
     override fun onPause() {
@@ -516,6 +594,7 @@ class MainActivity : AppCompatActivity() {
         nextPrayerText.setTextColor(accent)
         nextPrayerText.setShadowLayer(shadowRadius, 0f, 1f, shadowColor)
         weatherText.setTextColor(textColor)
+        netStatusIcon.setColorFilter(textColor)
         weatherText.setShadowLayer(shadowRadius, 0f, 1f, shadowColor)
         focusedAppTitle.setTextColor(textColor)
         focusedAppTitle.setShadowLayer(shadowRadius, 0f, 1.5f, shadowColor)
